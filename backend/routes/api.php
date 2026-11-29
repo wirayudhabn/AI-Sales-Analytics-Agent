@@ -4,6 +4,8 @@ use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PosOrderController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -15,7 +17,7 @@ Route::prefix('v1')->group(function () {
     // Public
     Route::post('/auth/login', [AuthController::class, 'login']);
 
-    // Protected (jwt.verify; pengecekan role 'admin' dilakukan di controller/middleware)
+    // Protected
     Route::middleware('jwt.verify')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/products', [ProductController::class, 'index']);
@@ -35,5 +37,12 @@ Route::prefix('v1')->group(function () {
         // AI Agent Endpoints (khusus role owner)
         Route::post('/agent/chat', [AgentController::class, 'chat']);
         Route::get('/agent/history', [AgentController::class, 'history']);
+
+        // Owner Orders
+        Route::get('/orders', [OrderController::class, 'index']);
+
+        // POS Orders
+        Route::post('/pos/orders', [PosOrderController::class, 'store']);
+        Route::get('/pos/orders/today', [PosOrderController::class, 'today']);
     });
 });
