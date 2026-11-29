@@ -15,7 +15,7 @@ class UserSeeder extends Seeder
             [
                 'name' => 'Administrator',
                 'password' => 'password123',
-                'role' => 'admin',
+                'role' => 'owner',
                 'is_active' => true,
             ]
         );
@@ -26,7 +26,7 @@ class UserSeeder extends Seeder
             [
                 'name' => 'Kasir Utama',
                 'password' => 'password123',
-                'role' => 'kasir',
+                'role' => 'cashier',
                 'is_active' => true,
             ]
         );
