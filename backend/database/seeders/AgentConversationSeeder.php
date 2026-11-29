@@ -11,9 +11,9 @@ class AgentConversationSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::where('role', 'admin')->first();
+        $owner = User::where('role', 'owner')->first();
 
-        if (!$admin) {
+        if (!$owner) {
             return;
         }
 
@@ -22,7 +22,7 @@ class AgentConversationSeeder extends Seeder
                 'session_id' => 'SESSION-DEMO-001',
             ],
             [
-                'user_id' => $admin->getKey(),
+                'user_id' => $owner->getKey(),
 
                 'messages' => [
                     [
