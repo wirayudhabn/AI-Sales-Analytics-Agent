@@ -17,7 +17,7 @@ class AnalyticsController extends Controller
 
   public function summary(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -56,7 +56,7 @@ class AnalyticsController extends Controller
 
   public function bestSelling(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -99,7 +99,7 @@ class AnalyticsController extends Controller
 
   public function lowMargin(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -142,7 +142,7 @@ class AnalyticsController extends Controller
 
   public function salesByCategory(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -187,7 +187,7 @@ class AnalyticsController extends Controller
 
   public function trend(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -240,7 +240,7 @@ class AnalyticsController extends Controller
 
   public function peakHours(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -277,7 +277,7 @@ class AnalyticsController extends Controller
 
   public function compare(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -351,7 +351,7 @@ class AnalyticsController extends Controller
 
   public function anomalies(Request $request): JsonResponse
   {
-    if ($forbidden = $this->ensureAdminRole($request)) {
+    if ($forbidden = $this->ensureOwnerRole($request)) {
       return $forbidden;
     }
 
@@ -378,17 +378,17 @@ class AnalyticsController extends Controller
 
   // --- Helper Auth & Error ---
 
-  private function ensureAdminRole(Request $request): ?JsonResponse
+  private function ensureOwnerRole(Request $request): ?JsonResponse
   {
     $user = $request->attributes->get('jwt_user') ?? $request->user();
     $role = is_array($user)
       ? ($user['role'] ?? null)
       : (is_object($user) ? ($user->role ?? null) : null);
 
-    if ($role !== 'admin') {
+    if ($role !== 'owner') {
       return response()->json([
         'success' => false,
-        'message' => 'Forbidden, endpoint ini hanya dapat diakses oleh admin',
+        'message' => 'Forbidden, endpoint ini hanya dapat diakses oleh owner',
       ], 403);
     }
 

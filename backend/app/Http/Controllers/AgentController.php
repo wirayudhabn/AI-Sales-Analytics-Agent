@@ -35,7 +35,7 @@ class AgentController extends Controller
   {
     $user = $request->attributes->get('jwt_user') ?? $request->user();
 
-    if ($forbidden = $this->ensureAdminRole($user)) {
+    if ($forbidden = $this->ensureOwnerRole($user)) {
       return $forbidden;
     }
 
@@ -87,7 +87,7 @@ class AgentController extends Controller
         ->withTool($this->buildAnalyticsTool())
         ->withSystemInstruction(
           Content::parse(
-            "Kamu adalah asisten AI analitik penjualan untuk pemilik usaha (admin). " .
+            "Kamu adalah asisten AI analitik penjualan untuk pemilik usaha (owner). " .
               "Tanggal hari ini adalah {$today}. " .
               "Jawab pertanyaan seputar omzet, transaksi, produk terlaris, margin produk, kategori, tren, jam sibuk, perbandingan periode, dan anomali penjualan dalam Bahasa Indonesia yang jelas dan ringkas. " .
               "Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan mengarang angka."
@@ -187,7 +187,7 @@ class AgentController extends Controller
   {
     $user = $request->attributes->get('jwt_user') ?? $request->user();
 
-    if ($forbidden = $this->ensureAdminRole($user)) {
+    if ($forbidden = $this->ensureOwnerRole($user)) {
       return $forbidden;
     }
 
@@ -246,18 +246,18 @@ class AgentController extends Controller
   }
 
   /**
-   * Pastikan hanya role `admin` yang diizinkan.
+   * Pastikan hanya role `owner` yang diizinkan.
    */
-  private function ensureAdminRole(mixed $user): ?JsonResponse
+  private function ensureOwnerRole(mixed $user): ?JsonResponse
   {
     $role = is_array($user)
       ? ($user['role'] ?? null)
       : (is_object($user) ? ($user->role ?? null) : null);
 
-    if ($role !== 'admin') {
+    if ($role !== 'owner') {
       return response()->json([
         'success' => false,
-        'message' => 'Forbidden, endpoint ini hanya dapat diakses oleh admin',
+        'message' => 'Forbidden, endpoint ini hanya dapat diakses oleh owner',
       ], 403);
     }
 
