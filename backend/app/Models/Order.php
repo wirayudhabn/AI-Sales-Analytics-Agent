@@ -11,6 +11,7 @@ class Order extends Model
 
     protected $fillable = [
         'transaction_id',
+        'source',
         'cashier_id',
         'items',
         'total',
