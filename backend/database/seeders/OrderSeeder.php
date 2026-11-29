@@ -12,7 +12,7 @@ class OrderSeeder extends Seeder
 {
     public function run(): void
     {
-        $cashier = User::where('role', 'kasir')->first();
+        $cashier = User::where('role', 'cashier')->first();
 
         if (!$cashier) {
             return;
