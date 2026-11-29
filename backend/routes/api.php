@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PosOrderController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -13,9 +14,12 @@ Route::prefix('v1')->group(function () {
     // Public
     Route::post('/auth/login', [AuthController::class, 'login']);
 
-    // Protected (Bisa diakses role owner & cashier)
+    // Protected
     Route::middleware('jwt.verify')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+        // Owner Orders
+        Route::get('/orders', [OrderController::class, 'index']);
 
         // POS Orders
         Route::post('/pos/orders', [PosOrderController::class, 'store']);
