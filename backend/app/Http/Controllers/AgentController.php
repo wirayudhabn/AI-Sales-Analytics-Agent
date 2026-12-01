@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AgentConversation;
+use App\Services\AnalyticsService;
 use Carbon\Carbon;
 use Gemini\Data\Content;
 use Gemini\Data\FunctionCall;
@@ -27,6 +28,10 @@ class AgentController extends Controller
   private const MODEL_NAME = 'gemini-2.5-flash';
   private const CATEGORIES = ['Kopi', 'Minuman', 'Makanan', 'Snack', 'Dessert'];
   private const INTERVALS = ['daily', 'weekly', 'monthly'];
+
+  public function __construct(
+    private readonly AnalyticsService $analyticsService
+  ) {}
 
   /**
    * POST /api/v1/agent/chat
@@ -458,7 +463,7 @@ class AgentController extends Controller
   }
 
   /**
-   * Eksekusi fungsi analitik sesuai nama fungsi dan argumen dari Gemini.
+   * Eksekusi fungsi analitik sesuai nama fungsi dan argumen dari Gemini melalui AnalyticsService.
    *
    * @param  array<string, mixed>  $args
    * @return array<string, mixed>
@@ -472,113 +477,43 @@ class AgentController extends Controller
     $endDate = $this->normalizeDate($args['end_date'] ?? null, $defaultEnd);
 
     return match ($name) {
-      'get_sales_summary' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'total_omzet' => 0,
-        'total_transactions' => 0,
-      ],
-      'get_best_selling_products' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'limit' => max(1, min(100, (int) ($args['limit'] ?? 5))),
-        'data' => [],
-      ],
-      'get_low_margin_products' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'threshold' => isset($args['threshold']) ? (float) $args['threshold'] : 0.15,
-        'data' => [],
-      ],
-      'get_sales_by_category' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'data' => [],
-        'totals' => [
-          'total_qty' => 0,
-          'total_revenue' => 0,
-        ],
-      ],
-      'get_sales_trend' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'interval' => in_array($args['interval'] ?? 'weekly', self::INTERVALS, true)
+      'get_sales_summary' => $this->analyticsService->getSalesSummary($startDate, $endDate),
+      'get_best_selling_products' => $this->analyticsService->getBestSellingProducts(
+        $startDate,
+        $endDate,
+        max(1, min(100, (int) ($args['limit'] ?? 5)))
+      ),
+      'get_low_margin_products' => $this->analyticsService->getLowMarginProducts(
+        $startDate,
+        $endDate,
+        isset($args['threshold']) ? (float) $args['threshold'] : 0.15
+      ),
+      'get_sales_by_category' => $this->analyticsService->getSalesByCategory($startDate, $endDate),
+      'get_sales_trend' => $this->analyticsService->getSalesTrend(
+        $startDate,
+        $endDate,
+        in_array($args['interval'] ?? 'weekly', self::INTERVALS, true)
           ? (string) $args['interval']
           : 'weekly',
-        'filters' => [
-          'product_id' => isset($args['product_id']) && $args['product_id'] !== ''
-            ? (string) $args['product_id']
-            : null,
-          'category' => isset($args['category']) && in_array($args['category'], self::CATEGORIES, true)
-            ? (string) $args['category']
-            : null,
-        ],
-        'data' => [],
-      ],
-      'get_peak_hours' => [
-        'start_date' => $startDate,
-        'end_date' => $endDate,
-        'data' => [],
-      ],
-      'compare_periods' => $this->buildComparisonPayload($args),
-      'detect_sales_anomalies' => $this->buildAnomaliesPayload(),
+        isset($args['product_id']) && $args['product_id'] !== ''
+          ? (string) $args['product_id']
+          : null,
+        isset($args['category']) && in_array($args['category'], self::CATEGORIES, true)
+          ? (string) $args['category']
+          : null
+      ),
+      'get_peak_hours' => $this->analyticsService->getPeakHours($startDate, $endDate),
+      'compare_periods' => $this->analyticsService->comparePeriods(
+        $this->normalizeDate($args['period1_start'] ?? null, now()->subDays(14)->toDateString()),
+        $this->normalizeDate($args['period1_end'] ?? null, now()->subDays(8)->toDateString()),
+        $this->normalizeDate($args['period2_start'] ?? null, now()->subDays(7)->toDateString()),
+        $this->normalizeDate($args['period2_end'] ?? null, now()->toDateString())
+      ),
+      'detect_sales_anomalies' => $this->analyticsService->detectSalesAnomalies(),
       default => [
         'error' => "Fungsi {$name} tidak dikenal",
       ],
     };
-  }
-
-  /**
-   * @param  array<string, mixed>  $args
-   * @return array<string, mixed>
-   */
-  private function buildComparisonPayload(array $args): array
-  {
-    $p1Start = $this->normalizeDate($args['period1_start'] ?? null, now()->subDays(14)->toDateString());
-    $p1End = $this->normalizeDate($args['period1_end'] ?? null, now()->subDays(8)->toDateString());
-    $p2Start = $this->normalizeDate($args['period2_start'] ?? null, now()->subDays(7)->toDateString());
-    $p2End = $this->normalizeDate($args['period2_end'] ?? null, now()->toDateString());
-
-    return [
-      'period1' => [
-        'start_date' => $p1Start,
-        'end_date' => $p1End,
-        'total_omzet' => 0,
-        'total_transactions' => 0,
-        'total_qty' => 0,
-      ],
-      'period2' => [
-        'start_date' => $p2Start,
-        'end_date' => $p2End,
-        'total_omzet' => 0,
-        'total_transactions' => 0,
-        'total_qty' => 0,
-      ],
-      'changes' => [
-        'omzet_percentage' => 0.0,
-        'transactions_percentage' => 0.0,
-        'qty_percentage' => 0.0,
-      ],
-    ];
-  }
-
-  /**
-   * @return array<string, mixed>
-   */
-  private function buildAnomaliesPayload(): array
-  {
-    $endCarbon = Carbon::now()->subDay()->endOfDay();
-    $startCarbon = (clone $endCarbon)->subDays(27)->startOfDay();
-
-    return [
-      'analysis_window' => [
-        'start_date' => $startCarbon->toDateString(),
-        'end_date' => $endCarbon->toDateString(),
-        'weeks' => 4,
-      ],
-      'generated_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
-      'data' => [],
-    ];
   }
 
   private function normalizeDate(mixed $value, string $fallback): string
