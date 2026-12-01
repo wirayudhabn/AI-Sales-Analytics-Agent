@@ -1,20 +1,77 @@
 import { useEffect, useRef, useState } from "react";
-import { Header, Sidebar } from "../../components";
+import { ErrorState, Header, LoadingState, Sidebar } from "../../components";
 import ChatInput from "../../components/chat/ChatInput";
 import ChatMessage from "../../components/chat/ChatMessage";
-import { sendChat } from "../../services/chat";
+import { getChatHistory, sendChat } from "../../services/chat";
 import type { ChatMessageData } from "../../services/chat";
+import { useAuth } from "../../context/AuthContext";
+import { toApiError } from "../../services/api";
 
 const IrisAI = () => {
+    const { user } = useAuth();
+    const sessionKey = `iris_session_id_${user?._id ?? "guest"}`;
+
     const [hide, setHide] = useState(false);
     const [messages, setMessages] = useState<ChatMessageData[]>([]);
     const [input, setInput] = useState("");
     const [loading, setLoading] = useState(false);
+    const [initializing, setInitializing] = useState(false);
+    const [historyError, setHistoryError] = useState("");
+    const [sessionId, setSessionId] = useState<string | null>(() => localStorage.getItem(sessionKey));
     const bottomRef = useRef<HTMLDivElement>(null);
 
     const handleClick = () => {
         setHide(!hide);
     };
+
+    // Muat riwayat sesi terakhir bila ada.
+    useEffect(() => {
+        let active = true;
+        const stored = localStorage.getItem(sessionKey);
+
+        if (!stored) {
+            setSessionId(null);
+            setMessages([]);
+            return () => {
+                active = false;
+            };
+        }
+
+        setSessionId(stored);
+        setInitializing(true);
+        setHistoryError("");
+
+        getChatHistory(stored)
+            .then((response) => {
+                if (!active) return;
+                setMessages(
+                    response.messages
+                        .filter((message) => message.text.trim() !== "")
+                        .map((message) => ({
+                            role: message.sender === "agent" ? "assistant" : "user",
+                            content: message.text,
+                        })),
+                );
+            })
+            .catch((err) => {
+                if (!active) return;
+                const apiError = toApiError(err);
+                if (apiError.status === 404) {
+                    localStorage.removeItem(sessionKey);
+                    setSessionId(null);
+                    setMessages([]);
+                } else {
+                    setHistoryError(apiError.message);
+                }
+            })
+            .finally(() => {
+                if (active) setInitializing(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [sessionKey]);
 
     // Gulir otomatis ke pesan terbaru
     useEffect(() => {
@@ -30,12 +87,18 @@ const IrisAI = () => {
         setLoading(true);
 
         try {
-            const reply = await sendChat(text);
-            setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
-        } catch {
+            const response = await sendChat(text, sessionId);
+            setSessionId(response.session_id);
+            localStorage.setItem(sessionKey, response.session_id);
+            setMessages((prev) => [...prev, { role: "assistant", content: response.reply }]);
+        } catch (err) {
+            const apiError = toApiError(err);
             setMessages((prev) => [
                 ...prev,
-                { role: "assistant", content: "Maaf, jawaban gagal dimuat. Coba kirim ulang pesanmu." },
+                {
+                    role: "assistant",
+                    content: apiError.message || "Maaf, jawaban gagal dimuat. Coba kirim ulang pesanmu.",
+                },
             ]);
         } finally {
             setLoading(false);
@@ -53,7 +116,17 @@ const IrisAI = () => {
                 {/* Header */}
                 <Header hide={hide} handleClick={handleClick} />
 
-                {isEmpty ? (
+                {initializing ? (
+                    <LoadingState label="Memuat riwayat percakapan..." />
+                ) : historyError ? (
+                    <ErrorState
+                        message={historyError}
+                        onRetry={() => {
+                            setHistoryError("");
+                            window.location.reload();
+                        }}
+                    />
+                ) : isEmpty ? (
                     // Keadaan kosong: sapaan dan input di tengah
                     <main className="flex-1 min-h-0 flex flex-col items-center justify-center gap-8 px-7">
                         <h1 className="text-3xl font-semibold text-black text-center">
@@ -66,8 +139,8 @@ const IrisAI = () => {
                     <main className="flex-1 min-h-0 min-w-0 flex flex-col">
                         <div className="flex-1 overflow-y-auto">
                             <div className="mx-auto w-full min-w-0 max-w-4xl space-y-8 px-7 py-8">
-                                {messages.map((m, i) => (
-                                    <ChatMessage key={i} role={m.role} content={m.content} />
+                                {messages.map((message, index) => (
+                                    <ChatMessage key={index} role={message.role} content={message.content} />
                                 ))}
                                 {loading && <p className="animate-pulse text-gray-500">Iris sedang menjawab...</p>}
                                 <div ref={bottomRef} />

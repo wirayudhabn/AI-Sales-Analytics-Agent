@@ -1,0 +1,227 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { Icon } from "@iconify/react";
+import { createProduct, updateProduct } from "../../services/products";
+import { toApiError } from "../../services/api";
+import { CATEGORIES, formatRupiah } from "../../utils/format";
+import type { Product } from "../../services/types";
+
+type ProductFormModalProps = {
+    open: boolean;
+    product: Product | null;
+    onClose: () => void;
+    onSaved: (message: string) => void;
+};
+
+const inputClass =
+    "w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 outline-none focus:border-blue-600";
+
+const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalProps) => {
+    const [name, setName] = useState("");
+    const [category, setCategory] = useState<string>(CATEGORIES[0]);
+    const [sellingPrice, setSellingPrice] = useState("");
+    const [costPrice, setCostPrice] = useState("");
+    const [isActive, setIsActive] = useState(true);
+    const [imageFile, setImageFile] = useState<File | null>(null);
+    const [preview, setPreview] = useState<string | null>(null);
+    const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+    const [submitting, setSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (!open) return;
+        setName(product?.name ?? "");
+        setCategory(product?.category ?? CATEGORIES[0]);
+        setSellingPrice(product ? String(product.selling_price) : "");
+        setCostPrice(product?.cost_price !== null && product?.cost_price !== undefined ? String(product.cost_price) : "");
+        setIsActive(product?.is_active ?? true);
+        setImageFile(null);
+        setError("");
+        setFieldErrors({});
+    }, [open, product]);
+
+    useEffect(() => {
+        if (imageFile) {
+            const url = URL.createObjectURL(imageFile);
+            setPreview(url);
+            return () => URL.revokeObjectURL(url);
+        }
+        setPreview(product?.image_url ?? null);
+        return undefined;
+    }, [imageFile, product]);
+
+    if (!open) return null;
+
+    const handleSubmit = async (event: FormEvent) => {
+        event.preventDefault();
+        setError("");
+        setFieldErrors({});
+
+        if (!name.trim()) {
+            setFieldErrors({ name: "Nama produk wajib diisi" });
+            return;
+        }
+        if (sellingPrice === "" || Number.isNaN(Number(sellingPrice)) || Number(sellingPrice) < 0) {
+            setFieldErrors({ selling_price: "Harga jual wajib berupa angka positif" });
+            return;
+        }
+        if (costPrice !== "" && (Number.isNaN(Number(costPrice)) || Number(costPrice) < 0)) {
+            setFieldErrors({ cost_price: "Harga modal harus berupa angka positif" });
+            return;
+        }
+
+        const payload = {
+            name: name.trim(),
+            category,
+            selling_price: Number(sellingPrice),
+            cost_price: costPrice === "" ? null : Number(costPrice),
+            is_active: isActive,
+            image: imageFile,
+        };
+
+        setSubmitting(true);
+        try {
+            const result = product
+                ? await updateProduct(product._id, payload)
+                : await createProduct(payload);
+            onSaved(result.message);
+            onClose();
+        } catch (err) {
+            const apiError = toApiError(err);
+            setError(apiError.message);
+            setFieldErrors(apiError.fields ?? {});
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+            <form
+                onSubmit={handleSubmit}
+                onClick={(event) => event.stopPropagation()}
+                className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 space-y-4"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 className="text-xl font-semibold">{product ? "Edit Produk" : "Tambah Produk"}</h2>
+                    <button type="button" onClick={onClose} aria-label="Tutup" className="cursor-pointer text-gray-500">
+                        <Icon icon="lucide:x" className="text-2xl" />
+                    </button>
+                </div>
+
+                <div className="space-y-1">
+                    <label className="text-sm font-medium" htmlFor="product-name">Nama Produk</label>
+                    <input
+                        id="product-name"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="Contoh: Cafe Latte"
+                        className={inputClass}
+                    />
+                    {fieldErrors.name && <p className="text-sm text-red-600">{fieldErrors.name}</p>}
+                </div>
+
+                <div className="space-y-1">
+                    <label className="text-sm font-medium" htmlFor="product-category">Kategori</label>
+                    <select
+                        id="product-category"
+                        value={category}
+                        onChange={(event) => setCategory(event.target.value)}
+                        className={inputClass}
+                    >
+                        {CATEGORIES.map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                        ))}
+                    </select>
+                    {fieldErrors.category && <p className="text-sm text-red-600">{fieldErrors.category}</p>}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                        <label className="text-sm font-medium" htmlFor="product-selling-price">Harga Jual</label>
+                        <input
+                            id="product-selling-price"
+                            type="number"
+                            min={0}
+                            value={sellingPrice}
+                            onChange={(event) => setSellingPrice(event.target.value)}
+                            placeholder="18000"
+                            className={inputClass}
+                        />
+                        {fieldErrors.selling_price && <p className="text-sm text-red-600">{fieldErrors.selling_price}</p>}
+                    </div>
+
+                    <div className="space-y-1">
+                        <label className="text-sm font-medium" htmlFor="product-cost-price">Harga Modal</label>
+                        <input
+                            id="product-cost-price"
+                            type="number"
+                            min={0}
+                            value={costPrice}
+                            onChange={(event) => setCostPrice(event.target.value)}
+                            placeholder="8000"
+                            className={inputClass}
+                        />
+                        {fieldErrors.cost_price && <p className="text-sm text-red-600">{fieldErrors.cost_price}</p>}
+                    </div>
+                </div>
+
+                <div className="space-y-1">
+                    <label className="text-sm font-medium" htmlFor="product-image">Gambar</label>
+                    <input
+                        id="product-image"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
+                        className="w-full text-sm"
+                    />
+                    {fieldErrors.image && <p className="text-sm text-red-600">{fieldErrors.image}</p>}
+                    {preview && (
+                        <img
+                            src={preview}
+                            alt="Pratinjau produk"
+                            className="mt-2 h-32 w-32 rounded-lg border border-gray-200 object-cover"
+                            onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                            }}
+                        />
+                    )}
+                </div>
+
+                <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(event) => setIsActive(event.target.checked)}
+                    />
+                    Produk aktif
+                </label>
+
+                {sellingPrice !== "" && !Number.isNaN(Number(sellingPrice)) && (
+                    <p className="text-sm text-gray-500">Harga jual: {formatRupiah(Number(sellingPrice))}</p>
+                )}
+
+                {error && <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">{error}</p>}
+
+                <div className="flex justify-end gap-3 pt-2">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="cursor-pointer rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-100"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        disabled={submitting}
+                        className="cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {submitting ? "Menyimpan..." : "Simpan"}
+                    </button>
+                </div>
+            </form>
+        </div>
+    );
+};
+
+export default ProductFormModal;

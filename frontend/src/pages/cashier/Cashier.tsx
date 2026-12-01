@@ -1,19 +1,22 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
 import { SidebarCashier } from "../../components";
-
-type Category = "Makanan" | "Minuman" | "Camilan" | "Dessert";
+import { useAuth } from "../../context/AuthContext";
+import { getProducts } from "../../services/products";
+import { createPosOrder } from "../../services/orders";
+import { toApiError } from "../../services/api";
+import { CATEGORIES, categoryLabel, formatDate, formatRupiah } from "../../utils/format";
 
 interface MenuItem {
-    id: number;
+    id: string;
     name: string;
     price: number;
-    category: Category;
+    category: string;
     image: string;
 }
 
 interface CartItem {
-    id: number;
+    id: string;
     name: string;
     price: number;
     qty: number;
@@ -24,37 +27,13 @@ const unsplash = (id: string) =>
 
 const FALLBACK_IMAGE = unsplash("photo-1509042239860-f550ce710b93");
 
-const CATEGORIES: ("Semua" | Category)[] = [
-    "Semua",
-    "Makanan",
-    "Minuman",
-    "Camilan",
-    "Dessert",
-];
+type PaymentMethod = "Tunai" | "QRIS" | "Transfer";
 
-const MENU: MenuItem[] = [
-    { id: 1, name: "Cappuccino", price: 25000, category: "Minuman", image: unsplash("photo-1509042239860-f550ce710b93") },
-    { id: 2, name: "Flat White", price: 24000, category: "Minuman", image: unsplash("photo-1495474472287-4d71bcdd2085") },
-    { id: 3, name: "Latte Art", price: 26000, category: "Minuman", image: unsplash("photo-1572442388796-11668a67e53d") },
-    { id: 4, name: "Mocha Hot", price: 28000, category: "Minuman", image: unsplash("photo-1514432324607-a09d9b4aefdd") },
-    { id: 5, name: "Americano", price: 18000, category: "Minuman", image: unsplash("photo-1461023058943-07fcbe16d735") },
-    { id: 6, name: "Espresso", price: 20000, category: "Minuman", image: unsplash("photo-1517701604599-bb29b565090c") },
-    { id: 7, name: "Caramel Macchiato", price: 30000, category: "Minuman", image: unsplash("photo-1541167760496-1628856ab772") },
-    { id: 8, name: "Matcha Latte", price: 32000, category: "Minuman", image: unsplash("photo-1559496417-e7f25cb247f3") },
-    { id: 9, name: "Iced Cappuccino", price: 27000, category: "Minuman", image: unsplash("photo-1497935586351-b67a49e012bf") },
-    { id: 10, name: "Iced Latte", price: 26000, category: "Minuman", image: unsplash("photo-1517701604599-bb29b565090c") },
-    { id: 11, name: "Iced Mocha", price: 29000, category: "Minuman", image: unsplash("photo-1572442388796-11668a67e53d") },
-    { id: 12, name: "Cold Brew", price: 35000, category: "Minuman", image: unsplash("photo-1461023058943-07fcbe16d735") },
-    { id: 13, name: "Fresh Lemonade", price: 22000, category: "Minuman", image: unsplash("photo-1544145945-f90425340c7e") },
-    { id: 14, name: "Jus Jeruk", price: 20000, category: "Minuman", image: unsplash("photo-1600271886742-f049cd451bba") },
-    { id: 15, name: "Air Mineral", price: 10000, category: "Minuman", image: unsplash("photo-1548839140-29a749e1cf4d") },
-    { id: 16, name: "Es Teh Manis", price: 15000, category: "Minuman", image: unsplash("photo-1497935586351-b67a49e012bf") },
-];
-
-const formatRupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
-
-// Payment
-type PaymentMethod = "Tunai" | "QRIS";
+const PAYMENT_MAP: Record<PaymentMethod, "tunai" | "qris" | "transfer"> = {
+    Tunai: "tunai",
+    QRIS: "qris",
+    Transfer: "transfer",
+};
 
 interface Receipt {
     number: string;
@@ -67,7 +46,6 @@ interface Receipt {
     change: number;
 }
 
-const CASHIER_NAME = "Peter Parker";
 const KEYPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "x"];
 
 const ReceiptRow = ({ label, value }: { label: string; value: string }) => (
@@ -78,51 +56,95 @@ const ReceiptRow = ({ label, value }: { label: string; value: string }) => (
 );
 
 const Cashier = () => {
+    const { user } = useAuth();
+
+    const [menu, setMenu] = useState<MenuItem[]>([]);
+    const [menuLoading, setMenuLoading] = useState(true);
+    const [menuError, setMenuError] = useState("");
+
     const [search, setSearch] = useState("");
-    const [activeCategory, setActiveCategory] = useState<"Semua" | Category>("Semua");
-    const [cart, setCart] = useState<CartItem[]>([
-        { id: 101, name: "Iced Tea", price: 18000, qty: 2 },
-        { id: 102, name: "Iced Coffee", price: 18000, qty: 2 },
-    ]);
+    const [activeCategory, setActiveCategory] = useState("Semua");
+    const [cart, setCart] = useState<CartItem[]>([]);
 
     // Payment
     const [showPayment, setShowPayment] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("Tunai");
     const [cashReceived, setCashReceived] = useState("");
     const [receipt, setReceipt] = useState<Receipt | null>(null);
+    const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState("");
 
-    const filteredMenu = MENU.filter(
+    useEffect(() => {
+        let active = true;
+
+        const load = async () => {
+            setMenuLoading(true);
+            setMenuError("");
+            try {
+                const response = await getProducts({ page: 1, limit: 100 });
+                if (!active) return;
+                setMenu(
+                    response.data
+                        .filter((product) => product.is_active)
+                        .map((product) => ({
+                            id: product._id,
+                            name: product.name,
+                            price: product.selling_price,
+                            category: product.category,
+                            image: product.image_url ?? FALLBACK_IMAGE,
+                        })),
+                );
+            } catch (err) {
+                if (active) setMenuError(toApiError(err).message);
+            } finally {
+                if (active) setMenuLoading(false);
+            }
+        };
+
+        load();
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const categories = useMemo(() => {
+        const preferred = CATEGORIES.filter((category) => menu.some((item) => item.category === category));
+        const extras = Array.from(new Set(menu.map((item) => item.category))).filter(
+            (category) => !preferred.includes(category as (typeof CATEGORIES)[number]),
+        );
+        return ["Semua", ...preferred, ...extras];
+    }, [menu]);
+
+    const filteredMenu = menu.filter(
         (item) =>
             (activeCategory === "Semua" || item.category === activeCategory) &&
-            item.name.toLowerCase().includes(search.toLowerCase())
+            item.name.toLowerCase().includes(search.toLowerCase()),
     );
 
     const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
     const totalPrice = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
 
-    const paid = paymentMethod === "QRIS" ? totalPrice : Number(cashReceived || 0);
+    const paid = paymentMethod === "Tunai" ? Number(cashReceived || 0) : totalPrice;
     const change = Math.max(paid - totalPrice, 0);
     const canSubmit = paid >= totalPrice && cart.length > 0;
 
-    const addToCart = (menu: MenuItem) => {
+    const addToCart = (menuItem: MenuItem) => {
         setCart((prev) => {
-            const exist = prev.find((item) => item.id === menu.id);
+            const exist = prev.find((item) => item.id === menuItem.id);
             if (exist) {
                 return prev.map((item) =>
-                    item.id === menu.id ? { ...item, qty: item.qty + 1 } : item
+                    item.id === menuItem.id ? { ...item, qty: item.qty + 1 } : item,
                 );
             }
-            return [...prev, { id: menu.id, name: menu.name, price: menu.price, qty: 1 }];
+            return [...prev, { id: menuItem.id, name: menuItem.name, price: menuItem.price, qty: 1 }];
         });
     };
 
-    const changeQty = (id: number, delta: number) => {
+    const changeQty = (id: string, delta: number) => {
         setCart((prev) =>
             prev
-                .map((item) =>
-                    item.id === id ? { ...item, qty: item.qty + delta } : item
-                )
-                .filter((item) => item.qty > 0)
+                .map((item) => (item.id === id ? { ...item, qty: item.qty + delta } : item))
+                .filter((item) => item.qty > 0),
         );
     };
 
@@ -131,6 +153,7 @@ const Cashier = () => {
     const openPayment = () => {
         setPaymentMethod("Tunai");
         setCashReceived("");
+        setSubmitError("");
         setShowPayment(true);
     };
 
@@ -144,19 +167,37 @@ const Cashier = () => {
         });
     };
 
-    const handleSubmit = () => {
-        if (!canSubmit) return;
-        setReceipt({
-            number: `TRX-${Math.floor(1000 + Math.random() * 9000)}`,
-            date: new Date().toLocaleDateString("en-GB"), // dd/mm/yyyy
-            method: paymentMethod,
-            cashier: CASHIER_NAME,
-            items: cart,
-            total: totalPrice,
-            paid,
-            change,
-        });
-        setShowPayment(false);
+    const handleSubmit = async () => {
+        if (!canSubmit || submitting) return;
+
+        setSubmitting(true);
+        setSubmitError("");
+
+        try {
+            const response = await createPosOrder({
+                items: cart.map((item) => ({ product_id: item.id, qty: item.qty })),
+                payment_method: PAYMENT_MAP[paymentMethod],
+            });
+
+            const order = response.data;
+            const orderTotal = order.total ?? totalPrice;
+
+            setReceipt({
+                number: order.transaction_id,
+                date: formatDate(order.transaction_time),
+                method: paymentMethod,
+                cashier: user?.name ?? "Kasir",
+                items: cart,
+                total: orderTotal,
+                paid,
+                change: Math.max(paid - orderTotal, 0),
+            });
+            setShowPayment(false);
+        } catch (err) {
+            setSubmitError(toApiError(err).message);
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     const closeReceipt = () => {
@@ -190,8 +231,8 @@ const Cashier = () => {
                         />
                     </div>
 
-                    <div className="flex gap-2">
-                        {CATEGORIES.map((category) => (
+                    <div className="flex flex-wrap gap-2">
+                        {categories.map((category) => (
                             <button
                                 key={category}
                                 onClick={() => setActiveCategory(category)}
@@ -201,14 +242,30 @@ const Cashier = () => {
                                         : "bg-gray-300/50 text-gray-600 hover:bg-gray-300"
                                 }`}
                             >
-                                {category}
+                                {category === "Semua" ? category : categoryLabel(category)}
                             </button>
                         ))}
                     </div>
                 </div>
 
                 {/* Daftar Menu */}
-                {filteredMenu.length > 0 ? (
+                {menuLoading ? (
+                    <div className="flex items-center justify-center py-16 text-gray-500">
+                        <Icon icon="svg-spinners:ring-resolver" className="mr-3 text-2xl text-blue-600" />
+                        Memuat menu...
+                    </div>
+                ) : menuError ? (
+                    <div className="flex flex-col items-center gap-3 py-16 text-center">
+                        <p className="text-red-600">{menuError}</p>
+                        <button
+                            type="button"
+                            onClick={() => window.location.reload()}
+                            className="cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+                        >
+                            Muat ulang
+                        </button>
+                    </div>
+                ) : filteredMenu.length > 0 ? (
                     <div className="grid grid-cols-4 gap-5">
                         {filteredMenu.map((item) => (
                             <button
@@ -254,37 +311,41 @@ const Cashier = () => {
                 </div>
 
                 <div className="flex-1 px-7 py-5 space-y-3 overflow-y-auto">
-                    {cart.map((item) => (
-                        <div
-                            key={item.id}
-                            className="px-4 py-2 rounded-lg border border-gray-300 flex justify-between items-center"
-                        >
-                            <div>
-                                <p className="text-lg font-semibold">{item.name}</p>
-                                <p className="text-gray-600">{formatRupiah(item.price)}</p>
-                            </div>
-                            <div className="flex items-center gap-5">
-                                <div className="flex items-center rounded-sm border border-gray-300 w-fit">
-                                    <button
-                                        onClick={() => changeQty(item.id, -1)}
-                                        className="cursor-pointer px-3 py-1"
-                                    >
-                                        -
-                                    </button>
-                                    <p>{item.qty}</p>
-                                    <button
-                                        onClick={() => changeQty(item.id, 1)}
-                                        className="cursor-pointer px-3 py-1"
-                                    >
-                                        +
-                                    </button>
+                    {cart.length === 0 ? (
+                        <p className="py-10 text-center text-gray-500">Belum ada item dipilih</p>
+                    ) : (
+                        cart.map((item) => (
+                            <div
+                                key={item.id}
+                                className="px-4 py-2 rounded-lg border border-gray-300 flex justify-between items-center"
+                            >
+                                <div>
+                                    <p className="text-lg font-semibold">{item.name}</p>
+                                    <p className="text-gray-600">{formatRupiah(item.price)}</p>
                                 </div>
-                                <p className="text-lg font-semibold">
-                                    {formatRupiah(item.price * item.qty)}
-                                </p>
+                                <div className="flex items-center gap-5">
+                                    <div className="flex items-center rounded-sm border border-gray-300 w-fit">
+                                        <button
+                                            onClick={() => changeQty(item.id, -1)}
+                                            className="cursor-pointer px-3 py-1"
+                                        >
+                                            -
+                                        </button>
+                                        <p>{item.qty}</p>
+                                        <button
+                                            onClick={() => changeQty(item.id, 1)}
+                                            className="cursor-pointer px-3 py-1"
+                                        >
+                                            +
+                                        </button>
+                                    </div>
+                                    <p className="text-lg font-semibold">
+                                        {formatRupiah(item.price * item.qty)}
+                                    </p>
+                                </div>
                             </div>
-                        </div>
-                    ))}
+                        ))
+                    )}
                 </div>
 
                 {/* Total & Pay */}
@@ -335,27 +396,30 @@ const Cashier = () => {
                         <div className="flex-1 bg-white px-8 py-8 space-y-3">
                             <p className="text-2xl font-semibold">Pilih metode pembayaran</p>
 
-                            <div className="grid grid-cols-2 gap-2">
-                                <button
-                                    onClick={() => setPaymentMethod("Tunai")}
-                                    className={`cursor-pointer flex items-center justify-center gap-2 py-2 rounded-lg border ${
-                                        paymentMethod === "Tunai"
-                                            ? "border-blue-600 bg-blue-50 text-blue-600"
-                                            : "border-gray-700 text-gray-700"
-                                    }`}
-                                >
-                                    <Icon icon="lucide:banknote" className="text-xl" /> Tunai
-                                </button>
-                                <button
-                                    onClick={() => setPaymentMethod("QRIS")}
-                                    className={`cursor-pointer flex items-center justify-center gap-2 py-2 rounded-lg border ${
-                                        paymentMethod === "QRIS"
-                                            ? "border-blue-600 bg-blue-50 text-blue-600"
-                                            : "border-gray-700 text-gray-700"
-                                    }`}
-                                >
-                                    <Icon icon="lucide:qr-code" className="text-xl" /> QRIS
-                                </button>
+                            <div className="grid grid-cols-3 gap-2">
+                                {(["Tunai", "QRIS", "Transfer"] as PaymentMethod[]).map((method) => (
+                                    <button
+                                        key={method}
+                                        onClick={() => setPaymentMethod(method)}
+                                        className={`cursor-pointer flex items-center justify-center gap-2 py-2 rounded-lg border ${
+                                            paymentMethod === method
+                                                ? "border-blue-600 bg-blue-50 text-blue-600"
+                                                : "border-gray-700 text-gray-700"
+                                        }`}
+                                    >
+                                        <Icon
+                                            icon={
+                                                method === "Tunai"
+                                                    ? "lucide:banknote"
+                                                    : method === "QRIS"
+                                                      ? "lucide:qr-code"
+                                                      : "lucide:building-2"
+                                            }
+                                            className="text-xl"
+                                        />
+                                        {method}
+                                    </button>
+                                ))}
                             </div>
 
                             <div className="border border-gray-300 rounded-lg px-3 py-2">
@@ -368,7 +432,7 @@ const Cashier = () => {
                                     <button
                                         key={key}
                                         onClick={() => handleKeypad(key)}
-                                        disabled={paymentMethod === "QRIS"}
+                                        disabled={paymentMethod !== "Tunai"}
                                         className={`cursor-pointer h-20 rounded-lg border text-2xl disabled:opacity-50 disabled:cursor-not-allowed ${
                                             key === "C"
                                                 ? "bg-red-600 border-red-600 text-white"
@@ -382,12 +446,16 @@ const Cashier = () => {
                                 ))}
                             </div>
 
+                            {submitError && (
+                                <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">{submitError}</p>
+                            )}
+
                             <button
                                 onClick={handleSubmit}
-                                disabled={!canSubmit}
+                                disabled={!canSubmit || submitting}
                                 className="cursor-pointer w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                Submit
+                                {submitting ? "Memproses..." : "Submit"}
                             </button>
                         </div>
                     </div>

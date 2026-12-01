@@ -1,4 +1,4 @@
-import axios from "axios";
+import { api } from "./api";
 
 export type ChatRole = "user" | "assistant";
 
@@ -7,19 +7,40 @@ export type ChatMessageData = {
     content: string;
 };
 
-// Isi VITE_API_URL di frontend/.env, contoh: VITE_API_URL=http://localhost:8000
-// Kalau kosong, chat memakai jawaban tiruan supaya UI tetap bisa dicoba tanpa backend.
-const API_URL = import.meta.env.VITE_API_URL as string | undefined;
+export type ChatResponse = {
+    reply: string;
+    session_id: string;
+    function_call_executed: unknown;
+};
 
-const api = axios.create({ baseURL: API_URL });
+export type AgentHistoryMessage = {
+    _id: string;
+    sender: "user" | "agent";
+    text: string;
+    function_call: unknown;
+    timestamp: string;
+};
 
-export async function sendChat(message: string): Promise<string> {
-    if (!API_URL) {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        return `Ini jawaban contoh untuk: "${message}".\nHubungkan backend lewat VITE_API_URL untuk jawaban asli.`;
+export type AgentHistoryResponse = {
+    session_id: string;
+    messages: AgentHistoryMessage[];
+};
+
+const CHAT_TIMEOUT = 120000;
+
+export async function sendChat(message: string, sessionId?: string | null): Promise<ChatResponse> {
+    const body: { message: string; session_id?: string } = { message };
+    if (sessionId) {
+        body.session_id = sessionId;
     }
 
-    // TODO: sesuaikan path dan bentuk body/response dengan endpoint backend kamu.
-    const { data } = await api.post("/chat", { message });
-    return data.reply;
+    const { data } = await api.post<ChatResponse>("/v1/agent/chat", body, { timeout: CHAT_TIMEOUT });
+    return data;
+}
+
+export async function getChatHistory(sessionId: string): Promise<AgentHistoryResponse> {
+    const { data } = await api.get<AgentHistoryResponse>("/v1/agent/history", {
+        params: { session_id: sessionId },
+    });
+    return data;
 }

@@ -1,0 +1,183 @@
+export type Role = "owner" | "cashier";
+
+export type AuthUser = {
+    _id: string;
+    name: string;
+    email: string;
+    role: Role;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+};
+
+export type LoginResponse = {
+    token: string;
+    token_type: string;
+    expires_in: number;
+    user: AuthUser;
+};
+
+export type Pagination = {
+    page: number;
+    limit: number;
+    total_items: number;
+    total_pages: number;
+};
+
+export type ProductCategory = "Kopi" | "Minuman" | "Makanan" | "Snack" | "Dessert";
+
+export type Product = {
+    _id: string;
+    product_code: string;
+    name: string;
+    image: string | null;
+    image_url: string | null;
+    category: string;
+    selling_price: number;
+    cost_price: number | null;
+    is_active: boolean;
+    createdAt: string | null;
+    updatedAt: string | null;
+};
+
+export type ProductListResponse = {
+    data: Product[];
+    pagination: Pagination;
+};
+
+export type OrderItem = {
+    product_id: string;
+    product_name: string;
+    category: string;
+    qty: number;
+    price_at_sale: number;
+    cost_at_sale: number;
+};
+
+export type Order = {
+    _id: string;
+    transaction_id: string;
+    source: string;
+    cashier_id: string;
+    items: OrderItem[];
+    total: number;
+    payment_method: string;
+    transaction_time: string | null;
+    createdAt: string | null;
+};
+
+export type OrderListResponse = {
+    data: Order[];
+    pagination: Pagination;
+};
+
+export type TodayOrdersResponse = {
+    date: string;
+    total_transactions: number;
+    total_omzet: number;
+    data: Order[];
+};
+
+export type PaymentMethod = "tunai" | "qris" | "transfer";
+
+export type CreateOrderPayload = {
+    items: { product_id: string; qty: number }[];
+    payment_method: PaymentMethod;
+};
+
+export type SalesSummary = {
+    start_date: string;
+    end_date: string;
+    total_omzet: number;
+    total_transactions: number;
+};
+
+export type BestSellingItem = {
+    product_id: string;
+    product_code: string | null;
+    product_name: string;
+    category: string;
+    total_qty: number;
+    total_revenue: number;
+};
+
+export type BestSellingResponse = {
+    start_date: string;
+    end_date: string;
+    limit: number;
+    data: BestSellingItem[];
+};
+
+export type CategorySalesItem = {
+    category: string;
+    total_qty: number;
+    total_revenue: number;
+};
+
+export type CategorySalesResponse = {
+    start_date: string;
+    end_date: string;
+    data: CategorySalesItem[];
+    totals: { total_qty: number; total_revenue: number };
+};
+
+export type TrendItem = {
+    period: string;
+    total_qty: number;
+    total_revenue: number;
+    total_transactions: number;
+};
+
+export type TrendResponse = {
+    start_date: string;
+    end_date: string;
+    interval: string;
+    filters: { product_id: string | null; category: string | null };
+    data: TrendItem[];
+};
+
+export type PeriodMetrics = {
+    start_date: string;
+    end_date: string;
+    total_omzet: number;
+    total_transactions: number;
+    total_qty: number;
+};
+
+export type CompareResponse = {
+    period1: PeriodMetrics;
+    period2: PeriodMetrics;
+    changes: {
+        omzet_percentage: number;
+        transactions_percentage: number;
+        qty_percentage: number;
+    };
+};
+
+export type PeakHourItem = {
+    hour: string;
+    total_transactions: number;
+    total_omzet: number;
+};
+
+export type PeakHoursResponse = {
+    start_date: string;
+    end_date: string;
+    data: PeakHourItem[];
+};
+
+export type AnomalyItem = {
+    product_id: string;
+    product_code: string | null;
+    product_name: string;
+    category: string;
+    latest_week_qty: number;
+    four_week_average: number;
+    deviation_percentage: number;
+    status: "above" | "below";
+};
+
+export type AnomaliesResponse = {
+    analysis_window: { start_date: string; end_date: string; weeks: number };
+    generated_at: string;
+    data: AnomalyItem[];
+};

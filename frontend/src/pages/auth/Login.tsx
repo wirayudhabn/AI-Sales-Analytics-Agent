@@ -1,18 +1,26 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
+import { toApiError } from "../../services/api";
 
 const inputClass =
     "w-full rounded-lg border border-gray-200 bg-white px-5 py-4 outline-none placeholder:text-gray-500 focus:border-blue-600";
 
 const Login = () => {
     const navigate = useNavigate();
+    const { login, isAuthenticated, role } = useAuth();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [remember, setRemember] = useState(false);
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
 
-    const handleSubmit = (e: FormEvent) => {
+    if (isAuthenticated) {
+        return <Navigate to={role === "cashier" ? "/cashier" : "/"} replace />;
+    }
+
+    const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
 
         if (!email.trim() || !password) {
@@ -20,10 +28,16 @@ const Login = () => {
             return;
         }
         setError("");
+        setLoading(true);
 
-        // TODO: sambungkan ke endpoint login backend (kirim email, password, remember).
-        // Untuk sementara, langsung menuju dashboard sebagai simulasi.
-        navigate("/");
+        try {
+            const user = await login(email.trim(), password, remember);
+            navigate(user.role === "cashier" ? "/cashier" : "/", { replace: true });
+        } catch (err) {
+            setError(toApiError(err).message);
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
@@ -86,9 +100,10 @@ const Login = () => {
 
                         <button
                             type="submit"
-                            className="mt-6 self-start cursor-pointer rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700"
+                            disabled={loading}
+                            className="mt-6 self-start cursor-pointer rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            Sign In
+                            {loading ? "Memproses..." : "Sign In"}
                         </button>
                     </form>
                 </section>

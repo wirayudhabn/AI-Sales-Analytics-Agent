@@ -22,6 +22,13 @@ class JwtMiddleware
           'message' => 'Unauthorized, token tidak valid atau sudah kedaluwarsa',
         ], 401);
       }
+
+      // Pastikan user hasil autentikasi JWT dapat diakses oleh controller
+      // melalui auth()->user(), $request->user(), maupun attribute jwt_user.
+      $request->attributes->set('jwt_user', $user);
+      $request->setUserResolver(fn () => $user);
+      auth()->setUser($user);
+      auth('api')->setUser($user);
     } catch (JWTException $e) {
       return response()->json([
         'success' => false,
