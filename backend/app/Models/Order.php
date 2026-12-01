@@ -20,7 +20,6 @@ class Order extends Model
     ];
 
     protected $casts = [
-        'items' => 'array',
         'total' => 'float',
         'transaction_time' => 'datetime',
     ];
