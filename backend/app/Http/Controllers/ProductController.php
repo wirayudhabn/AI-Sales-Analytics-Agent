@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
-use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Validator;
@@ -31,7 +30,7 @@ class ProductController extends Controller
     $page  = (int) $request->query('page', 1);
     $limit = (int) $request->query('limit', 10);
 
-    $query = Product::with('user');
+    $query = Product::query();
 
     if ($request->filled('search')) {
       $search = preg_quote($request->query('search'), '/');
@@ -49,7 +48,7 @@ class ProductController extends Controller
       ->paginate($limit, ['*'], 'page', $page);
 
     $products = collect($paginator->items())->map(function ($product) {
-      return $this->formatProduct($product, true);
+      return $this->formatProduct($product);
     });
 
     return response()->json([
@@ -76,7 +75,6 @@ class ProductController extends Controller
     $data = $this->normalizeBooleanInput($request->all());
 
     $validator = Validator::make($data, [
-      'user_id'       => ['nullable', 'string', 'regex:/^[a-fA-F0-9]{24}$/'],
       'name'          => 'required|string|min:1',
       'image'         => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
       'category'      => 'required|in:Kopi,Minuman,Makanan,Snack,Dessert',
@@ -88,29 +86,16 @@ class ProductController extends Controller
       'category.in'       => 'category harus salah satu dari Kopi, Minuman, Makanan, Snack, Dessert',
     ]);
 
-    // Validasi tambahan: pastikan user_id ada di koleksi users jika dikirim
-    $validator->after(function ($validator) use ($data) {
-      if (!empty($data['user_id']) && !User::find($data['user_id'])) {
-        $validator->errors()->add('user_id', 'Kasir dengan user_id tersebut tidak ditemukan');
-      }
-    });
-
     if ($validator->fails()) {
       return $this->validationErrorResponse($validator);
     }
 
-    // Proses upload gambar ke public/images/products
     $imagePath = null;
     if ($request->hasFile('image')) {
       $imagePath = $this->uploadImage($request->file('image'), $data['name']);
     }
 
-    // Default user_id ke user yang sedang login jika tidak diisi di request
-    $authUser  = $request->user() ?? auth()->user();
-    $cashierId = $data['user_id'] ?? ($authUser ? (string) $authUser->_id : null);
-
     $product = Product::create([
-      'user_id'       => $cashierId,
       'product_code'  => $this->generateProductCode(),
       'name'          => $data['name'],
       'image'         => $imagePath,
@@ -124,7 +109,7 @@ class ProductController extends Controller
 
     return response()->json([
       'message' => 'Produk berhasil dibuat',
-      'data'    => $this->formatProduct($product, false),
+      'data'    => $this->formatProduct($product),
     ], 201);
   }
 
@@ -147,8 +132,7 @@ class ProductController extends Controller
 
     $data = $this->normalizeBooleanInput($request->except(['_method']));
 
-    // Cek minimal 1 field dikirim
-    $allowedFields = ['user_id', 'name', 'category', 'selling_price', 'cost_price', 'is_active'];
+    $allowedFields = ['name', 'category', 'selling_price', 'cost_price', 'is_active'];
     $hasInput = collect($allowedFields)->contains(fn($f) => array_key_exists($f, $data))
       || $request->hasFile('image');
 
@@ -166,7 +150,6 @@ class ProductController extends Controller
     }
 
     $validator = Validator::make($data, [
-      'user_id'       => ['sometimes', 'nullable', 'string', 'regex:/^[a-fA-F0-9]{24}$/'],
       'name'          => 'sometimes|string|min:1',
       'image'         => 'sometimes|nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
       'category'      => 'sometimes|in:Kopi,Minuman,Makanan,Snack,Dessert',
@@ -178,19 +161,10 @@ class ProductController extends Controller
       'category.in'       => 'category harus salah satu dari Kopi, Minuman, Makanan, Snack, Dessert',
     ]);
 
-    $validator->after(function ($validator) use ($data) {
-      if (!empty($data['user_id']) && !User::find($data['user_id'])) {
-        $validator->errors()->add('user_id', 'Kasir dengan user_id tersebut tidak ditemukan');
-      }
-    });
-
     if ($validator->fails()) {
       return $this->validationErrorResponse($validator);
     }
 
-    if (array_key_exists('user_id', $data)) {
-      $product->user_id = $data['user_id'] ?: null;
-    }
     if (array_key_exists('name', $data)) {
       $product->name = $data['name'];
     }
@@ -209,7 +183,6 @@ class ProductController extends Controller
       $product->is_active = (bool) $data['is_active'];
     }
 
-    // Ganti gambar jika ada file baru yang diupload
     if ($request->hasFile('image')) {
       $this->deleteOldImage($product->image);
       $product->image = $this->uploadImage($request->file('image'), $product->name);
@@ -219,7 +192,7 @@ class ProductController extends Controller
 
     return response()->json([
       'message' => 'Produk berhasil diperbarui',
-      'data'    => $this->formatProduct($product, false),
+      'data'    => $this->formatProduct($product),
     ], 200);
   }
 
@@ -245,7 +218,7 @@ class ProductController extends Controller
 
     return response()->json([
       'message' => 'Produk berhasil dinonaktifkan',
-      'data'    => $this->formatProduct($product, false),
+      'data'    => $this->formatProduct($product),
     ], 200);
   }
 
@@ -337,11 +310,10 @@ class ProductController extends Controller
   /**
    * Format response JSON sesuai schema Product di OpenAPI.
    */
-  private function formatProduct(Product $product, bool $includeUser = false): array
+  private function formatProduct(Product $product): array
   {
-    $formatted = [
+    return [
       '_id'           => (string) $product->_id,
-      'user_id'       => $product->user_id ? (string) $product->user_id : null,
       'product_code'  => $product->product_code,
       'name'          => $product->name,
       'image'         => $product->image,
@@ -350,21 +322,9 @@ class ProductController extends Controller
       'selling_price' => (float) $product->selling_price,
       'cost_price'    => $product->cost_price !== null ? (float) $product->cost_price : null,
       'is_active'     => (bool) $product->is_active,
+      'createdAt'     => $product->createdAt?->utc()->format('Y-m-d\TH:i:s.v\Z'),
+      'updatedAt'     => $product->updatedAt?->utc()->format('Y-m-d\TH:i:s.v\Z'),
     ];
-
-    if ($includeUser) {
-      $formatted['user'] = $product->user ? [
-        '_id'   => (string) $product->user->_id,
-        'name'  => $product->user->name,
-        'email' => $product->user->email,
-        'role'  => $product->user->role,
-      ] : null;
-    }
-
-    $formatted['createdAt'] = $product->createdAt?->utc()->format('Y-m-d\TH:i:s.v\Z');
-    $formatted['updatedAt'] = $product->updatedAt?->utc()->format('Y-m-d\TH:i:s.v\Z');
-
-    return $formatted;
   }
 
   /**

@@ -3,22 +3,14 @@
 namespace Database\Seeders;
 
 use App\Models\Product;
-use App\Models\User;
 use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
 {
     public function run(): void
     {
-        // Cari user dengan role 'owner' (fallback ke email admin@pos.com)
-        $owner = User::where('role', 'owner')->first()
-            ?? User::where('email', 'admin@pos.com')->first();
-
-        $ownerId = $owner ? (string) $owner->_id : null;
-
         $products = [
             [
-                'user_id' => $ownerId,
                 'product_code' => 'KPI-001',
                 'name' => 'Espresso',
                 'image' => 'images/products/espresso.jpg',
@@ -28,7 +20,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'KPI-002',
                 'name' => 'Cafe Latte',
                 'image' => 'images/products/cafe-latte.jpg',
@@ -38,7 +29,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'KPI-003',
                 'name' => 'Cappuccino',
                 'image' => 'images/products/cappuccino.jpg',
@@ -48,7 +38,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'MNM-001',
                 'name' => 'Matcha Latte',
                 'image' => 'images/products/matcha-latte.jpg',
@@ -58,7 +47,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'MNM-002',
                 'name' => 'Lemon Tea',
                 'image' => 'images/products/lemon-tea.jpg',
@@ -68,7 +56,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'MKN-001',
                 'name' => 'Chicken Rice',
                 'image' => 'images/products/chicken-rice.jpg',
@@ -78,7 +65,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'SNK-001',
                 'name' => 'French Fries',
                 'image' => 'images/products/french-fries.jpg',
@@ -88,7 +74,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'SNK-002',
                 'name' => 'Chocolate Cookies',
                 'image' => 'images/products/chocolate-cookies.jpg',
@@ -98,7 +83,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'DST-001',
                 'name' => 'Chocolate Cake',
                 'image' => 'images/products/chocolate-cake.jpg',
@@ -108,7 +92,6 @@ class ProductSeeder extends Seeder
                 'is_active' => true,
             ],
             [
-                'user_id' => $ownerId,
                 'product_code' => 'DST-002',
                 'name' => 'Cheesecake',
                 'image' => 'images/products/cheesecake.jpg',
