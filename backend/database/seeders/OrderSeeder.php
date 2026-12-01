@@ -5,8 +5,8 @@ namespace Database\Seeders;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
-use Illuminate\Database\Seeder;
 use Carbon\Carbon;
+use Illuminate\Database\Seeder;
 
 class OrderSeeder extends Seeder
 {
@@ -18,98 +18,84 @@ class OrderSeeder extends Seeder
             return;
         }
 
-        $products = Product::where('is_active', true)
-            ->get()
-            ->keyBy('product_code');
+        $products = Product::where('is_active', true)->get()->values();
 
-        $transactions = [
-            [
-                'transaction_id' => 'TRX-20261104-0001',
-                'items' => [
-                    ['code' => 'KPI-002', 'qty' => 2],
-                    ['code' => 'SNK-001', 'qty' => 1],
-                ],
-                'payment_method' => 'qris',
-                'time' => '2026-11-04 09:15:00',
-            ],
-            [
-                'transaction_id' => 'TRX-20261104-0002',
-                'items' => [
-                    ['code' => 'MNM-001', 'qty' => 1],
-                    ['code' => 'DST-001', 'qty' => 2],
-                ],
-                'payment_method' => 'tunai',
-                'time' => '2026-11-04 10:30:00',
-            ],
-            [
-                'transaction_id' => 'TRX-20261104-0003',
-                'items' => [
-                    ['code' => 'MKN-001', 'qty' => 2],
-                    ['code' => 'MNM-002', 'qty' => 2],
-                ],
-                'payment_method' => 'transfer',
-                'time' => '2026-11-04 11:45:00',
-            ],
-            [
-                'transaction_id' => 'TRX-20261104-0004',
-                'items' => [
-                    ['code' => 'KPI-001', 'qty' => 3],
-                    ['code' => 'SNK-002', 'qty' => 2],
-                ],
-                'payment_method' => 'qris',
-                'time' => '2026-11-04 13:20:00',
-            ],
-            [
-                'transaction_id' => 'TRX-20261104-0005',
-                'items' => [
-                    ['code' => 'DST-002', 'qty' => 1],
-                    ['code' => 'KPI-003', 'qty' => 1],
-                ],
-                'payment_method' => 'tunai',
-                'time' => '2026-11-04 14:10:00',
-            ],
+        if ($products->isEmpty()) {
+            return;
+        }
+
+        $paymentMethods = ['qris', 'tunai', 'transfer'];
+
+        // Jumlah transaksi per bulan (Jan - Des 2026) dibuat bervariasi agar grafik terlihat natural
+        $monthlyTxCounts = [
+            1 => 14,  // Januari
+            2 => 18,  // Februari
+            3 => 22,  // Maret
+            4 => 19,  // April
+            5 => 25,  // Mei
+            6 => 28,  // Juni
+            7 => 24,  // Juli
+            8 => 30,  // Agustus
+            9 => 27,  // September
+            10 => 32, // Oktober
+            11 => 36, // November
+            12 => 6,  // Desember (khusus tanggal 1)
         ];
 
-        foreach ($transactions as $transaction) {
-            $items = [];
-            $total = 0;
+        $productCount = $products->count();
+        $globalIndex = 1;
 
-            foreach ($transaction['items'] as $item) {
-                $product = $products->get($item['code']);
+        foreach ($monthlyTxCounts as $month => $txCount) {
+            for ($i = 1; $i <= $txCount; $i++) {
+                // Khusus Desember hanya tanggal 1, bulan lain menyebar antara tanggal 1 - 28
+                $day = ($month === 12) ? 1 : (($i * 3 + $month) % 28) + 1;
 
-                if (!$product) {
-                    continue;
+                // Jam operasional kafe: 08:00 - 21:45
+                $hour = 8 + (($i * 2 + $month) % 14);
+                $minute = ($i * 15) % 60;
+
+                $txTime = Carbon::create(2026, $month, $day, $hour, $minute, 0);
+                $txId = sprintf('TRX-%s-%04d', $txTime->format('Ymd'), $globalIndex);
+
+                // Setiap transaksi berisi 1 sampai 3 item produk berbeda
+                $itemCount = ($i % 3) + 1;
+                $items = [];
+                $total = 0.0;
+
+                for ($j = 0; $j < $itemCount; $j++) {
+                    $productIndex = ($globalIndex + $j * 3) % $productCount;
+                    $product = $products[$productIndex];
+
+                    $qty = (($i + $j) % 3) + 1;
+                    $priceAtSale = (float) $product->selling_price;
+                    $costAtSale = $product->cost_price !== null ? (float) $product->cost_price : null;
+
+                    $items[] = [
+                        'product_id' => (string) $product->getKey(),
+                        'product_name' => (string) $product->name,
+                        'category' => (string) $product->category,
+                        'qty' => (int) $qty,
+                        'price_at_sale' => $priceAtSale,
+                        'cost_at_sale' => $costAtSale,
+                    ];
+
+                    $total += $priceAtSale * $qty;
                 }
 
-                $qty = $item['qty'];
-                $subtotal = $product->selling_price * $qty;
+                Order::firstOrCreate(
+                    ['transaction_id' => $txId],
+                    [
+                        'source' => 'pos',
+                        'cashier_id' => (string) $cashier->getKey(),
+                        'items' => $items,
+                        'total' => $total,
+                        'payment_method' => $paymentMethods[$globalIndex % count($paymentMethods)],
+                        'transaction_time' => $txTime,
+                    ]
+                );
 
-                $items[] = [
-                    'product_id' => $product->getKey(),
-                    'product_name' => $product->name,
-                    'category' => $product->category,
-                    'qty' => $qty,
-                    'price_at_sale' => $product->selling_price,
-                    'cost_at_sale' => $product->cost_price,
-                ];
-
-                $total += $subtotal;
+                $globalIndex++;
             }
-
-            if (empty($items)) {
-                continue;
-            }
-
-            Order::firstOrCreate(
-                ['transaction_id' => $transaction['transaction_id']],
-                [
-                    'cashier_id' => $cashier->getKey(),
-                    'items' => $items,
-                    'total' => $total,
-                    'payment_method' => $transaction['payment_method'],
-                    'transaction_time' => Carbon::parse($transaction['time']),
-                ]
-            );
         }
     }
 }
