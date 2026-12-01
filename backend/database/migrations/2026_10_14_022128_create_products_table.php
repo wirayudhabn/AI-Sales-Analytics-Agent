@@ -13,7 +13,6 @@ return new class extends Migration
     {
         Schema::create('products', function (Blueprint $table) {
             $table->id();
-            $table->string('user_id')->nullable(); // Menyimpan ObjectId kasir/user dari MongoDB
             $table->string('product_code')->unique();
             $table->string('name');
             $table->string('image')->nullable(); // Menyimpan path gambar relatif di folder public/
@@ -30,7 +29,6 @@ return new class extends Migration
             $table->timestamps();
 
             // Index tambahan untuk performa filter/search
-            $table->index('user_id');
             $table->index('category');
             $table->index('is_active');
         });
