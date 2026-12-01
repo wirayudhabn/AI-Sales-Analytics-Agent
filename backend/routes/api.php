@@ -20,7 +20,12 @@ Route::prefix('v1')->group(function () {
     // Protected
     Route::middleware('jwt.verify')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+        // Products Endpoints
         Route::get('/products', [ProductController::class, 'index']);
+        Route::post('/products', [ProductController::class, 'store']);
+        Route::match(['put', 'post'], '/products/{id}', [ProductController::class, 'update']);
+        Route::delete('/products/{id}', [ProductController::class, 'destroy']);
 
         // Analytics Endpoints (khusus role owner)
         Route::prefix('analytics')->group(function () {
