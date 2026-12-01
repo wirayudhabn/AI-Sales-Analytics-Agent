@@ -73,6 +73,9 @@ class ProductController extends Controller
     }
 
     $data = $this->normalizeBooleanInput($request->all());
+    if (! $request->hasFile('image')) {
+      unset($data['image']);
+    }
 
     $validator = Validator::make($data, [
       'name'          => 'required|string|min:1',
@@ -131,6 +134,11 @@ class ProductController extends Controller
     }
 
     $data = $this->normalizeBooleanInput($request->except(['_method']));
+
+    // Abaikan field 'image' jika tidak berupa file upload asli (misal string kosong "" dari Swagger/FormData)
+    if (! $request->hasFile('image')) {
+      unset($data['image']);
+    }
 
     $allowedFields = ['name', 'category', 'selling_price', 'cost_price', 'is_active'];
     $hasInput = collect($allowedFields)->contains(fn($f) => array_key_exists($f, $data))
