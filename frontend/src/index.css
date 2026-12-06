@@ -18,3 +18,35 @@
     font-weight: 500;
   }
 }
+
+@media print {
+    /* Hilangkan header/footer browser (tanggal, judul, URL, nomor halaman) & atur ukuran kertas */
+    @page {
+        size: 80mm auto; /* Ganti ke 58mm auto jika pakai printer thermal kecil 58mm */
+        margin: 0;
+    }
+
+    body * {
+        visibility: hidden;
+    }
+
+    #printable-receipt,
+    #printable-receipt * {
+        visibility: visible;
+    }
+
+    #printable-receipt {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 80mm;
+        max-height: none;
+        overflow: visible;
+        padding: 4mm;
+        margin: 0;
+        box-shadow: none;
+        border-radius: 0;
+        font-size: 12px;
+        line-height: 1.4;
+    }
+}

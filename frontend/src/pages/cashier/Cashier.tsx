@@ -466,7 +466,8 @@ const Cashier = () => {
             {receipt && (
                 <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center">
                     <div className="w-100 space-y-3">
-                        <div className="bg-white rounded-xl px-8 py-8 text-lg">
+                        {/* Tambahkan id="printable-receipt" di div utama struk */}
+                        <div id="printable-receipt" className="bg-white rounded-xl px-8 py-8 text-lg">
                             <div className="text-center space-y-1 pb-5 border-b border-gray-300">
                                 <p className="text-2xl font-semibold">Indo Cafe</p>
                                 <p className="text-gray-600 text-base">Jl. raya cafe No.88 Denpasar</p>
@@ -511,8 +512,10 @@ const Cashier = () => {
                             >
                                 Close
                             </button>
-                            {/* Fitur print belum dibuat */}
-                            <button className="cursor-pointer bg-blue-600 text-white py-2 rounded-lg">
+                            <button
+                                onClick={() => window.print()}
+                                className="cursor-pointer bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700"
+                            >
                                 Print
                             </button>
                         </div>

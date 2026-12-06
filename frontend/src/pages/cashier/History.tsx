@@ -15,49 +15,70 @@ type Transaction = {
     order: Order;
 };
 
+const ReceiptRow = ({ label, value }: { label: string; value: string }) => (
+    <div className="flex justify-between">
+        <p>{label}</p>
+        <p>{value}</p>
+    </div>
+);
+
 const TransactionDetail = ({ order, onClose }: { order: Order; onClose: () => void }) => {
     const totalQty = order.items.reduce((sum, item) => sum + item.qty, 0);
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-            <div
-                onClick={(event) => event.stopPropagation()}
-                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-8 text-lg"
-            >
-                <div className="flex items-center justify-between pb-4 border-b border-gray-300">
-                    <p className="text-xl font-semibold">{order.transaction_id}</p>
-                    <button type="button" onClick={onClose} className="cursor-pointer text-gray-500" aria-label="Tutup">
-                        &times;
+            <div onClick={(event) => event.stopPropagation()} className="w-100 space-y-3">
+                {/* Area yang akan dicetak */}
+                <div id="printable-receipt" className="max-h-[80vh] overflow-y-auto rounded-xl bg-white px-8 py-8 text-lg">
+                    <div className="text-center space-y-1 pb-5 border-b border-gray-300">
+                        <p className="text-2xl font-semibold">Indo Cafe</p>
+                        <p className="text-gray-600 text-base">Jl. raya cafe No.88 Denpasar</p>
+                        <p className="text-gray-600 text-base">Tlp: (021) 123-4567</p>
+                    </div>
+
+                    <div className="py-5 border-b border-gray-300">
+                        <ReceiptRow label="Nomor Struk" value={order.transaction_id} />
+                        <ReceiptRow label="Tanggal" value={formatDate(order.transaction_time)} />
+                        <ReceiptRow label="Metode Bayar" value={order.payment_method} />
+                        <ReceiptRow label="Jumlah Item" value={`${totalQty}`} />
+                    </div>
+
+                    <div className="py-5 border-b border-gray-300">
+                        {order.items.map((item, index) => (
+                            <ReceiptRow
+                                key={`${item.product_id}-${index}`}
+                                label={`${item.product_name} x${item.qty}`}
+                                value={formatRupiah(item.price_at_sale * item.qty)}
+                            />
+                        ))}
+                    </div>
+
+                    <div className="py-4 border-b border-gray-300 font-semibold">
+                        <ReceiptRow label="Total" value={formatRupiah(order.total)} />
+                    </div>
+
+                    <p className="text-center text-gray-600 text-base pt-5">
+                        Terima kasih atas kunjungan Anda!
+                    </p>
+                </div>
+
+                {/* Tombol aksi modal (tidak ikut tercetak) */}
+                <div className="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="cursor-pointer bg-white py-2 rounded-lg hover:bg-gray-100"
+                    >
+                        Close
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="cursor-pointer bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700"
+                    >
+                        Print
                     </button>
                 </div>
-
-                <div className="space-y-1 py-4 border-b border-gray-300">
-                    <div className="flex justify-between"><p>Tanggal</p><p>{formatDate(order.transaction_time)}</p></div>
-                    <div className="flex justify-between"><p>Metode Bayar</p><p>{order.payment_method}</p></div>
-                    <div className="flex justify-between"><p>Jumlah Item</p><p>{totalQty}</p></div>
-                </div>
-
-                <div className="space-y-1 py-4 border-b border-gray-300">
-                    {order.items.map((item, index) => (
-                        <div key={`${item.product_id}-${index}`} className="flex justify-between">
-                            <p>{item.product_name} x{item.qty}</p>
-                            <p>{formatRupiah(item.price_at_sale * item.qty)}</p>
-                        </div>
-                    ))}
-                </div>
-
-                <div className="flex justify-between py-4 text-xl font-semibold">
-                    <p>Total</p>
-                    <p>{formatRupiah(order.total)}</p>
-                </div>
-
-                <button
-                    type="button"
-                    onClick={onClose}
-                    className="w-full cursor-pointer rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-700"
-                >
-                    Tutup
-                </button>
             </div>
         </div>
     );
@@ -177,7 +198,7 @@ const History = () => {
 
             {selected && <TransactionDetail order={selected} onClose={() => setSelected(null)} />}
         </div>
-    )
-}
+    );
+};
 
 export default History;
