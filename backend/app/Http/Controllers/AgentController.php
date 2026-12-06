@@ -101,11 +101,13 @@ class AgentController extends Controller
 
       $response = $model->generateContent(...$geminiHistory);
 
-      $functionCall = $this->extractFunctionCall($response);
+      // Ambil FunctionCall beserta objek Content asli agar thoughtSignature tetap terjaga
+      [$functionCall, $modelContent, $thoughtSignature] = $this->extractFunctionCallWithContent($response);
+
       $executedPayload = null;
       $finalReplyText = '';
 
-      if ($functionCall instanceof FunctionCall) {
+      if ($functionCall instanceof FunctionCall && $modelContent instanceof Content) {
         $args = is_array($functionCall->args) ? $functionCall->args : [];
         $toolResult = $this->executeAnalyticsFunction($functionCall->name, $args);
 
@@ -116,16 +118,18 @@ class AgentController extends Controller
         ];
 
         $followUpContents = $this->buildGeminiContents($existingMessages);
-        $followUpContents[] = new Content(
-          parts: [new Part(functionCall: $functionCall)],
-          role: Role::MODEL,
-        );
+
+        // Gunakan Content asli dari respons Gemini (mempertahankan thoughtSignature)
+        $followUpContents[] = $modelContent;
+
+        // Kirim hasil eksekusi function beserta ID FunctionCall
         $followUpContents[] = new Content(
           parts: [
             new Part(
               functionResponse: new FunctionResponse(
                 name: $functionCall->name,
                 response: $toolResult,
+                id: $functionCall->id ?? null,
               )
             ),
           ],
@@ -143,8 +147,11 @@ class AgentController extends Controller
           'sender' => 'agent',
           'text' => $finalReplyText,
           'function_call' => [
+            'id' => $functionCall->id ?? null,
             'name' => $functionCall->name,
             'arguments' => $args,
+            'result' => $toolResult,
+            'thought_signature' => $thoughtSignature,
           ],
           'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
         ];
@@ -224,13 +231,22 @@ class AgentController extends Controller
       }
 
       $messages = collect(is_array($conversation->messages) ? $conversation->messages : [])
-        ->map(fn(array $msg) => [
-          '_id' => (string) ($msg['_id'] ?? new ObjectId()),
-          'sender' => $msg['sender'] ?? 'user',
-          'text' => $msg['text'] ?? '',
-          'function_call' => $msg['function_call'] ?? null,
-          'timestamp' => $msg['timestamp'] ?? now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
-        ])
+        ->map(function (array $msg) {
+          $fc = $msg['function_call'] ?? null;
+
+          return [
+            '_id' => (string) ($msg['_id'] ?? new ObjectId()),
+            'sender' => $msg['sender'] ?? 'user',
+            'text' => $msg['text'] ?? '',
+            'function_call' => is_array($fc)
+              ? [
+                'name' => $fc['name'] ?? null,
+                'arguments' => $fc['arguments'] ?? [],
+              ]
+              : null,
+            'timestamp' => $msg['timestamp'] ?? now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+          ];
+        })
         ->values()
         ->all();
 
@@ -293,7 +309,8 @@ class AgentController extends Controller
   }
 
   /**
-   * Susun riwayat percakapan menjadi objek Content untuk Gemini.
+   * Susun riwayat percakapan menjadi objek Content untuk Gemini,
+   * termasuk merekonstruksi riwayat FunctionCall & FunctionResponse jika tersimpan.
    *
    * @param  array<int, array<string, mixed>>  $messages
    * @return array<int, Content>
@@ -305,23 +322,89 @@ class AgentController extends Controller
     foreach ($messages as $msg) {
       $sender = $msg['sender'] ?? 'user';
       $text = (string) ($msg['text'] ?? '');
+      $fc = $msg['function_call'] ?? null;
 
-      if ($text === '') {
+      if ($sender === 'user') {
+        if ($text !== '') {
+          $contents[] = new Content(
+            parts: [new Part(text: $text)],
+            role: Role::USER,
+          );
+        }
         continue;
       }
 
-      $role = $sender === 'user' ? Role::USER : Role::MODEL;
-      $contents[] = new Content(
-        parts: [new Part(text: $text)],
-        role: $role,
-      );
+      // Jika pesan agent sebelumnya melibatkan Function Calling dan memiliki result tersimpan,
+      // rekonstruksi urutan: Model(FunctionCall) -> User(FunctionResponse) -> Model(Text)
+      if (is_array($fc) && ! empty($fc['name']) && array_key_exists('result', $fc)) {
+        $callPartArgs = [
+          'functionCall' => new FunctionCall(
+            name: (string) $fc['name'],
+            args: is_array($fc['arguments'] ?? null) ? $fc['arguments'] : [],
+            id: $fc['id'] ?? null,
+          ),
+        ];
+
+        if (! empty($fc['thought_signature'])) {
+          $callPartArgs['thoughtSignature'] = $fc['thought_signature'];
+        }
+
+        $contents[] = new Content(
+          parts: [new Part(...$callPartArgs)],
+          role: Role::MODEL,
+        );
+
+        $contents[] = new Content(
+          parts: [
+            new Part(
+              functionResponse: new FunctionResponse(
+                name: (string) $fc['name'],
+                response: is_array($fc['result']) ? $fc['result'] : ['result' => $fc['result']],
+                id: $fc['id'] ?? null,
+              )
+            ),
+          ],
+          role: Role::USER,
+        );
+      }
+
+      if ($text !== '') {
+        $contents[] = new Content(
+          parts: [new Part(text: $text)],
+          role: Role::MODEL,
+        );
+      }
     }
 
     return $contents;
   }
 
   /**
-   * Ambil teks dari seluruh part di candidates[0]->content->parts secara aman.
+   * Ambil FunctionCall, objek Content asli dari Gemini, serta thoughtSignature-nya.
+   *
+   * @return array{0: ?FunctionCall, 1: ?Content, 2: ?string}
+   */
+  private function extractFunctionCallWithContent($response): array
+  {
+    foreach ($response->candidates ?? [] as $candidate) {
+      foreach ($candidate->content->parts ?? [] as $part) {
+        if (($part->functionCall ?? null) instanceof FunctionCall) {
+          $thoughtSignature = $part->thoughtSignature ?? null;
+
+          return [
+            $part->functionCall,
+            $candidate->content,
+            is_string($thoughtSignature) ? $thoughtSignature : null,
+          ];
+        }
+      }
+    }
+
+    return [null, null, null];
+  }
+
+  /**
+   * Ambil teks dari seluruh part di candidates secara aman.
    */
   private function extractText($response): string
   {
@@ -544,22 +627,5 @@ class AgentController extends Controller
     }
 
     return 'Data analitik berhasil diambil, namun ringkasan teks otomatis tidak tersedia.';
-  }
-
-  private function extractFunctionCall($response): ?FunctionCall
-  {
-    $candidates = $response->candidates ?? [];
-
-    foreach ($candidates as $candidate) {
-      $parts = $candidate->content->parts ?? [];
-
-      foreach ($parts as $part) {
-        if (($part->functionCall ?? null) instanceof FunctionCall) {
-          return $part->functionCall;
-        }
-      }
-    }
-
-    return null;
   }
 }
