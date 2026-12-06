@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import axios from "axios";
 import { EmptyState, ErrorState, LoadingState, SidebarCashier, Table } from "../../components";
 import type { TableColumn } from "../../components";
+import { db, type PendingOrder } from "../../db/offlineDb";
 import { getTodayOrders } from "../../services/orders";
 import { toApiError } from "../../services/api";
 import type { Order } from "../../services/types";
@@ -84,6 +86,27 @@ const TransactionDetail = ({ order, onClose }: { order: Order; onClose: () => vo
     );
 };
 
+function pendingToOrder(pending: PendingOrder): Order {
+    return {
+        _id: pending.offline_id,
+        transaction_id: `OFF-${pending.offline_id.slice(0, 6).toUpperCase()} (Belum Sync)`,
+        source: "pos",
+        cashier_id: pending.cashier_name,
+        items: pending.items.map((item) => ({
+            product_id: item.product_id,
+            product_name: item.name,
+            category: "",
+            qty: item.qty,
+            price_at_sale: item.price,
+            cost_at_sale: 0,
+        })),
+        total: pending.total,
+        payment_method: pending.payment_method,
+        transaction_time: pending.transaction_time,
+        createdAt: pending.transaction_time,
+    };
+}
+
 const History = () => {
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
@@ -98,16 +121,49 @@ const History = () => {
         const load = async () => {
             setLoading(true);
             setError("");
+
+            let localPending: PendingOrder[] = [];
+            try {
+                localPending = await db.pendingOrders.toArray();
+            } catch {
+                localPending = [];
+            }
+
+            const localOrders = localPending
+                .sort((a, b) => b.transaction_time.localeCompare(a.transaction_time))
+                .map(pendingToOrder);
+            const localOmzet = localPending.reduce((sum, o) => sum + o.total, 0);
+
+            if (!navigator.onLine) {
+                if (!active) return;
+                setOrders(localOrders);
+                setSummary({
+                    transactions: localOrders.length,
+                    omzet: localOmzet,
+                });
+                setLoading(false);
+                return;
+            }
+
             try {
                 const response = await getTodayOrders();
                 if (!active) return;
-                setOrders(response.data);
+                setOrders([...localOrders, ...response.data]);
                 setSummary({
-                    transactions: response.total_transactions,
-                    omzet: response.total_omzet,
+                    transactions: response.total_transactions + localOrders.length,
+                    omzet: response.total_omzet + localOmzet,
                 });
-            } catch (err) {
-                if (active) setError(toApiError(err).message);
+            } catch (err: unknown) {
+                if (!active) return;
+                if (axios.isAxiosError(err) && !err.response) {
+                    setOrders(localOrders);
+                    setSummary({
+                        transactions: localOrders.length,
+                        omzet: localOmzet,
+                    });
+                } else {
+                    setError(toApiError(err).message);
+                }
             } finally {
                 if (active) setLoading(false);
             }

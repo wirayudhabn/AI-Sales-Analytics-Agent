@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import axios from "axios";
 import { Icon } from "@iconify/react";
 import { SidebarCashier } from "../../components";
 import { useAuth } from "../../context/AuthContext";
+import { db } from "../../db/offlineDb";
+import { syncPendingOrders, type SyncResult } from "../../services/offlineSync";
 import { getProducts } from "../../services/products";
 import { createPosOrder } from "../../services/orders";
 import { toApiError } from "../../services/api";
@@ -74,17 +77,70 @@ const Cashier = () => {
     const [submitting, setSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState("");
 
+    // Offline-first & Auto-sync
+    const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
+    const [pendingCount, setPendingCount] = useState(0);
+    const [syncNotice, setSyncNotice] = useState("");
+
+    const refreshPendingCount = useCallback(async () => {
+        try {
+            const count = await db.pendingOrders.count();
+            setPendingCount(count);
+        } catch {
+            // Abaikan error IndexedDB
+        }
+    }, []);
+
+    const handleSyncResult = useCallback(
+        (result: SyncResult) => {
+            void refreshPendingCount();
+            if (result.authExpired) {
+                setSyncNotice("Sesi login kedaluwarsa saat offline. Silakan login ulang untuk melanjutkan sync.");
+            } else if (result.permanentErrors.length > 0) {
+                setSyncNotice(
+                    `${result.permanentErrors.length} transaksi gagal validasi saat sync: ${result.permanentErrors[0].message}`,
+                );
+            } else if (result.syncedCount > 0) {
+                setSyncNotice("");
+            }
+        },
+        [refreshPendingCount],
+    );
+
+    useEffect(() => {
+        void refreshPendingCount();
+        if (navigator.onLine) {
+            void syncPendingOrders(handleSyncResult);
+        }
+
+        const onOnline = () => {
+            setIsOnline(true);
+            void syncPendingOrders(handleSyncResult);
+        };
+        const onOffline = () => {
+            setIsOnline(false);
+        };
+
+        window.addEventListener("online", onOnline);
+        window.addEventListener("offline", onOffline);
+        return () => {
+            window.removeEventListener("online", onOnline);
+            window.removeEventListener("offline", onOffline);
+        };
+    }, [handleSyncResult, refreshPendingCount]);
+
     useEffect(() => {
         let active = true;
 
         const load = async () => {
             setMenuLoading(true);
             setMenuError("");
-            try {
-                const response = await getProducts({ page: 1, limit: 100 });
-                if (!active) return;
-                setMenu(
-                    response.data
+
+            if (navigator.onLine) {
+                try {
+                    const response = await getProducts({ page: 1, limit: 100 });
+                    if (!active) return;
+                    const mapped: MenuItem[] = response.data
                         .filter((product) => product.is_active)
                         .map((product) => ({
                             id: product._id,
@@ -92,10 +148,41 @@ const Cashier = () => {
                             price: product.selling_price,
                             category: product.category,
                             image: product.image_url ?? FALLBACK_IMAGE,
-                        })),
-                );
-            } catch (err) {
-                if (active) setMenuError(toApiError(err).message);
+                        }));
+                    setMenu(mapped);
+
+                    try {
+                        await db.products.clear();
+                        await db.products.bulkPut(mapped);
+                    } catch {
+                        // Abaikan error cache IndexedDB
+                    }
+
+                    if (active) setMenuLoading(false);
+                    return;
+                } catch (err) {
+                    // Jika gagal karena jaringan, fallback ke cache lokal
+                    if (axios.isAxiosError(err) && err.response) {
+                        if (active) {
+                            setMenuError(toApiError(err).message);
+                            setMenuLoading(false);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            // Offline atau network error -> baca dari IndexedDB
+            try {
+                const cached = await db.products.toArray();
+                if (!active) return;
+                if (cached.length > 0) {
+                    setMenu(cached);
+                } else {
+                    setMenuError("Mode offline aktif dan cache menu masih kosong.");
+                }
+            } catch {
+                if (active) setMenuError("Gagal memuat cache menu lokal.");
             } finally {
                 if (active) setMenuLoading(false);
             }
@@ -167,16 +254,66 @@ const Cashier = () => {
         });
     };
 
+    const saveOfflineOrder = async (offlineId: string, transactionTime: string) => {
+        const tempNumber = `OFF-${offlineId.slice(0, 6).toUpperCase()}`;
+        try {
+            await db.pendingOrders.add({
+                offline_id: offlineId,
+                transaction_time: transactionTime,
+                cashier_name: user?.name ?? "Kasir",
+                items: cart.map((item) => ({
+                    product_id: item.id,
+                    name: item.name,
+                    price: item.price,
+                    qty: item.qty,
+                })),
+                total: totalPrice,
+                paid,
+                change: Math.max(paid - totalPrice, 0),
+                payment_method: PAYMENT_MAP[paymentMethod],
+                payment_label: paymentMethod,
+                status: "pending",
+            });
+            await refreshPendingCount();
+        } catch {
+            setSubmitError("Gagal menyimpan transaksi ke antrean lokal.");
+            return;
+        }
+
+        setReceipt({
+            number: tempNumber,
+            date: formatDate(transactionTime),
+            method: paymentMethod,
+            cashier: user?.name ?? "Kasir",
+            items: cart,
+            total: totalPrice,
+            paid,
+            change: Math.max(paid - totalPrice, 0),
+        });
+        setShowPayment(false);
+    };
+
     const handleSubmit = async () => {
         if (!canSubmit || submitting) return;
 
         setSubmitting(true);
         setSubmitError("");
 
+        const offlineId = crypto.randomUUID();
+        const transactionTime = new Date().toISOString();
+
+        if (!navigator.onLine) {
+            await saveOfflineOrder(offlineId, transactionTime);
+            setSubmitting(false);
+            return;
+        }
+
         try {
             const response = await createPosOrder({
                 items: cart.map((item) => ({ product_id: item.id, qty: item.qty })),
                 payment_method: PAYMENT_MAP[paymentMethod],
+                offline_id: offlineId,
+                transaction_time: transactionTime,
             });
 
             const order = response.data;
@@ -193,8 +330,12 @@ const Cashier = () => {
                 change: Math.max(paid - orderTotal, 0),
             });
             setShowPayment(false);
-        } catch (err) {
-            setSubmitError(toApiError(err).message);
+        } catch (err: unknown) {
+            if (axios.isAxiosError(err) && !err.response) {
+                await saveOfflineOrder(offlineId, transactionTime);
+            } else {
+                setSubmitError(toApiError(err).message);
+            }
         } finally {
             setSubmitting(false);
         }
@@ -212,6 +353,32 @@ const Cashier = () => {
 
             {/* Menu */}
             <main className="px-7 py-5 space-y-5 w-full h-screen overflow-y-auto">
+                {/* Status Koneksi & Antrean Sync */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                                isOnline
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : "bg-amber-100 text-amber-800"
+                            }`}
+                        >
+                            <span>●</span>
+                            {isOnline ? "Online" : "Mode Offline"}
+                        </span>
+
+                        {pendingCount > 0 && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700">
+                                {pendingCount} transaksi menunggu sync
+                            </span>
+                        )}
+                    </div>
+
+                    {syncNotice && (
+                        <p className="text-xs font-medium text-red-600">{syncNotice}</p>
+                    )}
+                </div>
+
                 {/* Search Bar & Kategori */}
                 <div className="flex items-center gap-3">
                     <div className="bg-gray-300/30 flex items-center gap-2 rounded-lg flex-1">

@@ -82,6 +82,8 @@ export type PaymentMethod = "tunai" | "qris" | "transfer";
 export type CreateOrderPayload = {
     items: { product_id: string; qty: number }[];
     payment_method: PaymentMethod;
+    offline_id?: string;
+    transaction_time?: string;
 };
 
 export type SalesSummary = {

@@ -32,6 +32,8 @@ class PosOrderController extends Controller
       'items.*.product_id' => 'required|string',
       'items.*.qty' => 'required|integer',
       'payment_method' => 'required|in:tunai,qris,transfer',
+      'offline_id' => 'nullable|string|max:100',
+      'transaction_time' => 'nullable|date',
     ], [
       'items.required' => 'items wajib diisi',
       'items.array' => 'items harus berupa array',
@@ -41,6 +43,8 @@ class PosOrderController extends Controller
       'items.*.qty.integer' => 'qty harus berupa angka bulat',
       'payment_method.required' => 'payment_method wajib diisi',
       'payment_method.in' => 'payment_method harus salah satu dari tunai, qris, transfer',
+      'offline_id.string' => 'offline_id harus berupa teks',
+      'transaction_time.date' => 'transaction_time harus berupa tanggal yang valid',
     ]);
 
     if ($validator->fails()) {
@@ -59,6 +63,34 @@ class PosOrderController extends Controller
         'message' => 'Validasi gagal',
         'errors' => $errors,
       ], 422);
+    }
+
+    // Validasi transaction_time tidak boleh di masa depan secara tidak wajar (> 5 menit)
+    $txTimeInput = $request->input('transaction_time');
+    $txTime = $txTimeInput ? Carbon::parse($txTimeInput) : Carbon::now();
+    if ($txTime->greaterThan(Carbon::now()->addMinutes(5))) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Validasi gagal',
+        'errors' => [
+          [
+            'field' => 'transaction_time',
+            'message' => 'transaction_time tidak boleh berada di masa depan',
+          ],
+        ],
+      ], 422);
+    }
+
+    // Idempotency check: jika offline_id sudah ada, kembalikan order yang sudah ada
+    $offlineId = $request->input('offline_id');
+    if (!empty($offlineId)) {
+      $existingOrder = Order::where('offline_id', $offlineId)->first();
+      if ($existingOrder) {
+        return response()->json([
+          'message' => 'Transaksi sudah tersinkronisasi sebelumnya',
+          'data' => $this->formatOrderResponse($existingOrder),
+        ], 200);
+      }
     }
 
     $itemsInput = $request->input('items');
@@ -120,23 +152,28 @@ class PosOrderController extends Controller
       ], 400);
     }
 
-    // Generate transaction_id format: TRX-YYYYMMDD-0001
-    $now = Carbon::now();
-    $datePrefix = $now->format('Ymd');
-    $todayCount = Order::where('transaction_id', 'like', "TRX-{$datePrefix}-%")->count();
-    $sequence = str_pad($todayCount + 1, 4, '0', STR_PAD_LEFT);
-    $transactionId = "TRX-{$datePrefix}-{$sequence}";
+    // Generate transaction_id format: TRX-YYYYMMDD-XXXXXX (suffix acak unik)
+    $datePrefix = $txTime->format('Ymd');
+    do {
+      $suffix = strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+      $transactionId = "TRX-{$datePrefix}-{$suffix}";
+    } while (Order::where('transaction_id', $transactionId)->exists());
 
     // Simpan transaksi ke MongoDB
-    $order = Order::create([
+    $orderData = [
       'transaction_id' => $transactionId,
       'source' => 'pos',
       'cashier_id' => (string) $user->_id,
       'items' => $processedItems,
       'total' => $totalAmount,
       'payment_method' => $request->input('payment_method'),
-      'transaction_time' => $now,
-    ]);
+      'transaction_time' => $txTime,
+    ];
+    if (!empty($offlineId)) {
+      $orderData['offline_id'] = $offlineId;
+    }
+
+    $order = Order::create($orderData);
 
     return response()->json([
       'message' => 'Transaksi berhasil dibuat',
