@@ -12,11 +12,14 @@ class AgentConversation extends Model
     protected $fillable = [
         'user_id',
         'session_id',
+        'title',
+        'last_message_at',
         'messages',
     ];
 
     protected $casts = [
         'messages' => 'array',
+        'last_message_at' => 'datetime',
     ];
 
     const CREATED_AT = 'createdAt';

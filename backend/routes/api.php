@@ -42,6 +42,9 @@ Route::prefix('v1')->group(function () {
         // AI Agent Endpoints (khusus role owner)
         Route::post('/agent/chat', [AgentController::class, 'chat']);
         Route::get('/agent/history', [AgentController::class, 'history']);
+        Route::get('/agent/sessions', [AgentController::class, 'sessions']);
+        Route::patch('/agent/sessions/{session_id}', [AgentController::class, 'renameSession']);
+        Route::delete('/agent/sessions/{session_id}', [AgentController::class, 'deleteSession']);
 
         // Owner Orders
         Route::get('/orders', [OrderController::class, 'index']);

@@ -10,6 +10,7 @@ export type ChatMessageData = {
 export type ChatResponse = {
     reply: string;
     session_id: string;
+    title: string;
     function_call_executed: unknown;
 };
 
@@ -23,7 +24,24 @@ export type AgentHistoryMessage = {
 
 export type AgentHistoryResponse = {
     session_id: string;
+    title: string;
     messages: AgentHistoryMessage[];
+};
+
+export type ChatSession = {
+    session_id: string;
+    title: string;
+    last_message_preview: string;
+    updated_at: string;
+};
+
+export type ChatSessionsResponse = {
+    sessions: ChatSession[];
+};
+
+export type RenameSessionResponse = {
+    session_id: string;
+    title: string;
 };
 
 const CHAT_TIMEOUT = 120000;
@@ -43,4 +61,23 @@ export async function getChatHistory(sessionId: string): Promise<AgentHistoryRes
         params: { session_id: sessionId },
     });
     return data;
+}
+
+export async function getChatSessions(): Promise<ChatSession[]> {
+    const { data } = await api.get<ChatSessionsResponse>("/v1/agent/sessions");
+    return data.sessions;
+}
+
+export async function renameChatSession(
+    sessionId: string,
+    title: string,
+): Promise<RenameSessionResponse> {
+    const { data } = await api.patch<RenameSessionResponse>(`/v1/agent/sessions/${sessionId}`, {
+        title,
+    });
+    return data;
+}
+
+export async function deleteChatSession(sessionId: string): Promise<void> {
+    await api.delete(`/v1/agent/sessions/${sessionId}`);
 }

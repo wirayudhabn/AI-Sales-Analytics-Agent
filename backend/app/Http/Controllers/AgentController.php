@@ -9,6 +9,7 @@ use Gemini\Data\Content;
 use Gemini\Data\FunctionCall;
 use Gemini\Data\FunctionDeclaration;
 use Gemini\Data\FunctionResponse;
+use Gemini\Data\GenerationConfig;
 use Gemini\Data\Part;
 use Gemini\Data\Schema;
 use Gemini\Data\Tool;
@@ -171,12 +172,18 @@ class AgentController extends Controller
         ];
       }
 
+      if (empty($conversation->title)) {
+        $conversation->title = $this->generateSessionTitle($messageText);
+      }
+
       $conversation->messages = $existingMessages;
+      $conversation->last_message_at = now();
       $conversation->save();
 
       return response()->json([
         'reply' => $finalReplyText,
         'session_id' => $sessionId,
+        'title' => $conversation->title,
         'function_call_executed' => $executedPayload,
       ], 200);
     } catch (Throwable $e) {
@@ -252,10 +259,161 @@ class AgentController extends Controller
 
       return response()->json([
         'session_id' => $conversation->session_id,
+        'title' => $conversation->title ?: 'Percakapan Baru',
         'messages' => $messages,
       ], 200);
     } catch (Throwable $e) {
       Log::error('Agent history error', [
+        'message' => $e->getMessage(),
+      ]);
+
+      return response()->json([
+        'success' => false,
+        'message' => 'Terjadi kesalahan internal pada server',
+      ], 500);
+    }
+  }
+
+  /**
+   * GET /api/v1/agent/sessions
+   * Mengembalikan daftar seluruh sesi percakapan milik owner yang sedang login.
+   */
+  public function sessions(Request $request): JsonResponse
+  {
+    $user = $request->attributes->get('jwt_user') ?? $request->user();
+
+    if ($forbidden = $this->ensureOwnerRole($user)) {
+      return $forbidden;
+    }
+
+    try {
+      $conversations = AgentConversation::where('user_id', (string) $user->_id)
+        ->orderBy('last_message_at', 'desc')
+        ->orderBy('updatedAt', 'desc')
+        ->get(['session_id', 'title', 'last_message_at', 'updatedAt', 'messages']);
+
+      $sessions = $conversations->map(function (AgentConversation $conv) {
+        $messages = is_array($conv->messages) ? $conv->messages : [];
+        $lastMessage = ! empty($messages) ? end($messages) : null;
+        $lastText = is_array($lastMessage) ? trim((string) ($lastMessage['text'] ?? '')) : '';
+        $preview = $lastText !== '' ? Str::limit($lastText, 60) : '';
+
+        $updatedAt = $conv->last_message_at ?? $conv->updatedAt ?? $conv->createdAt;
+        $updatedAtIso = $updatedAt instanceof Carbon
+          ? $updatedAt->utc()->format('Y-m-d\TH:i:s.v\Z')
+          : (string) ($updatedAt ?? now()->utc()->format('Y-m-d\TH:i:s.v\Z'));
+
+        return [
+          'session_id' => $conv->session_id,
+          'title' => $conv->title ?: 'Percakapan Baru',
+          'last_message_preview' => $preview,
+          'updated_at' => $updatedAtIso,
+        ];
+      })->values()->all();
+
+      return response()->json([
+        'sessions' => $sessions,
+      ], 200);
+    } catch (Throwable $e) {
+      Log::error('Agent sessions error', [
+        'message' => $e->getMessage(),
+      ]);
+
+      return response()->json([
+        'success' => false,
+        'message' => 'Terjadi kesalahan internal pada server',
+      ], 500);
+    }
+  }
+
+  /**
+   * PATCH /api/v1/agent/sessions/{session_id}
+   * Mengubah judul sesi percakapan milik owner.
+   */
+  public function renameSession(Request $request, string $sessionId): JsonResponse
+  {
+    $user = $request->attributes->get('jwt_user') ?? $request->user();
+
+    if ($forbidden = $this->ensureOwnerRole($user)) {
+      return $forbidden;
+    }
+
+    $validator = Validator::make($request->all(), [
+      'title' => ['required', 'string', 'min:1', 'max:100'],
+    ], [
+      'title.required' => 'Judul sesi wajib diisi',
+      'title.string' => 'Judul sesi harus berupa teks',
+      'title.min' => 'Judul sesi minimal 1 karakter',
+      'title.max' => 'Judul sesi maksimal 100 karakter',
+    ]);
+
+    if ($validator->fails()) {
+      return $this->validationErrorResponse($validator);
+    }
+
+    try {
+      $conversation = AgentConversation::where('user_id', (string) $user->_id)
+        ->where('session_id', $sessionId)
+        ->first();
+
+      if (! $conversation) {
+        return response()->json([
+          'success' => false,
+          'message' => 'Sesi percakapan tidak ditemukan',
+        ], 404);
+      }
+
+      $conversation->title = trim((string) $request->input('title'));
+      $conversation->save();
+
+      return response()->json([
+        'session_id' => $conversation->session_id,
+        'title' => $conversation->title,
+      ], 200);
+    } catch (Throwable $e) {
+      Log::error('Agent rename session error', [
+        'message' => $e->getMessage(),
+      ]);
+
+      return response()->json([
+        'success' => false,
+        'message' => 'Terjadi kesalahan internal pada server',
+      ], 500);
+    }
+  }
+
+  /**
+   * DELETE /api/v1/agent/sessions/{session_id}
+   * Menghapus sesi percakapan milik owner.
+   */
+  public function deleteSession(Request $request, string $sessionId): JsonResponse
+  {
+    $user = $request->attributes->get('jwt_user') ?? $request->user();
+
+    if ($forbidden = $this->ensureOwnerRole($user)) {
+      return $forbidden;
+    }
+
+    try {
+      $conversation = AgentConversation::where('user_id', (string) $user->_id)
+        ->where('session_id', $sessionId)
+        ->first();
+
+      if (! $conversation) {
+        return response()->json([
+          'success' => false,
+          'message' => 'Sesi percakapan tidak ditemukan',
+        ], 404);
+      }
+
+      $conversation->delete();
+
+      return response()->json([
+        'success' => true,
+        'message' => 'Sesi percakapan berhasil dihapus',
+      ], 200);
+    } catch (Throwable $e) {
+      Log::error('Agent delete session error', [
         'message' => $e->getMessage(),
       ]);
 
@@ -317,9 +475,17 @@ class AgentController extends Controller
    */
   private function buildGeminiContents(array $messages): array
   {
+    // Sliding window maksimal 25 pesan terakhir agar hemat token
+    $windowed = count($messages) > 25 ? array_slice($messages, -25) : $messages;
+
+    // Pastikan window selalu dimulai dari pesan 'user' agar pasangan FunctionCall & FunctionResponse tidak terpotong
+    while (! empty($windowed) && ($windowed[0]['sender'] ?? 'user') !== 'user') {
+      array_shift($windowed);
+    }
+
     $contents = [];
 
-    foreach ($messages as $msg) {
+    foreach ($windowed as $msg) {
       $sender = $msg['sender'] ?? 'user';
       $text = (string) ($msg['text'] ?? '');
       $fc = $msg['function_call'] ?? null;
@@ -377,6 +543,37 @@ class AgentController extends Controller
     }
 
     return $contents;
+  }
+
+  /**
+   * Generate judul sesi singkat (4-6 kata) dari pesan pertama user.
+   */
+  private function generateSessionTitle(string $messageText): string
+  {
+    $fallback = Str::limit(trim($messageText), 40, '');
+
+    try {
+      $response = Gemini::generativeModel(self::MODEL_NAME)
+        ->withGenerationConfig(new GenerationConfig(maxOutputTokens: 30))
+        ->generateContent(
+          "Buat judul singkat maksimal 4-6 kata dalam Bahasa Indonesia untuk percakapan yang dimulai dengan pesan berikut. "
+          . "Balas hanya dengan judulnya saja tanpa tanda kutip atau tanda baca di akhir:\n\n"
+          . $messageText
+        );
+
+      $generated = trim($this->extractText($response));
+      $generated = trim($generated, "\"'`.");
+
+      if ($generated !== '') {
+        return Str::limit($generated, 100, '');
+      }
+    } catch (Throwable $e) {
+      Log::warning('Failed to generate session title', [
+        'message' => $e->getMessage(),
+      ]);
+    }
+
+    return $fallback !== '' ? $fallback : 'Percakapan Baru';
   }
 
   /**
