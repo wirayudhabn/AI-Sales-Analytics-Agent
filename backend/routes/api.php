@@ -19,5 +19,8 @@ Route::prefix('v1')->group(function () {
 
         // Endpoint khusus Owner (pengecekan role ada di controller / middleware)
         Route::get('/users/cashiers', [UserController::class, 'getCashiers']);
+        Route::post('/users/cashiers', [UserController::class, 'createCashier']);
+        Route::put('/users/cashiers/{id}', [UserController::class, 'updateCashier']);
+        Route::delete('/users/cashiers/{id}', [UserController::class, 'deleteCashier']);
     });
 });
