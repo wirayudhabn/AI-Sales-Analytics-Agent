@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PosOrderController;
+use App\Http\Controllers\UserController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -52,5 +53,10 @@ Route::prefix('v1')->group(function () {
         // POS Orders
         Route::post('/pos/orders', [PosOrderController::class, 'store']);
         Route::get('/pos/orders/today', [PosOrderController::class, 'today']);
+        // Endpoint khusus Owner (pengecekan role ada di controller / middleware)
+        Route::get('/users/cashiers', [UserController::class, 'getCashiers']);
+        Route::post('/users/cashiers', [UserController::class, 'createCashier']);
+        Route::put('/users/cashiers/{id}', [UserController::class, 'updateCashier']);
+        Route::delete('/users/cashiers/{id}', [UserController::class, 'deleteCashier']);
     });
 });
