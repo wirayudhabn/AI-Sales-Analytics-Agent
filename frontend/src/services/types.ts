@@ -183,3 +183,38 @@ export type AnomaliesResponse = {
     generated_at: string;
     data: AnomalyItem[];
 };
+
+export interface Cashier {
+    _id: string;
+    name: string;
+    email: string;
+    role: "cashier";
+    is_active: boolean;
+    createdAt: string | null;
+    updatedAt: string | null;
+}
+
+export type CashierListResponse = {
+    data: Cashier[];
+    pagination: Pagination;
+};
+
+export type GetCashiersParams = {
+    page?: number;
+    limit?: number;
+    search?: string;
+    is_active?: boolean;
+};
+
+export type CreateCashierPayload = {
+    name: string;
+    email: string;
+    password: string;
+};
+
+export type UpdateCashierPayload = {
+    name?: string;
+    email?: string;
+    password?: string;
+    is_active?: boolean;
+};

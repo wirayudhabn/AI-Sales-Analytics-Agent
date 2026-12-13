@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { Cashier, History, IrisAI, Login, Orders, Overview, Products } from './pages';
+import { Cashier, Cashiers, History, IrisAI, Login, Orders, Overview, Products } from './pages';
 import { ProtectedRoute } from './components';
 import { AuthProvider } from './context/AuthContext';
 
@@ -14,6 +14,7 @@ function App() {
           <Route path="/products" element={<ProtectedRoute allow={["owner"]}><Products /></ProtectedRoute>} />
           <Route path="/orders" element={<ProtectedRoute allow={["owner"]}><Orders /></ProtectedRoute>} />
           <Route path="/iris-ai" element={<ProtectedRoute allow={["owner"]}><IrisAI /></ProtectedRoute>} />
+          <Route path="/cashiers" element={<ProtectedRoute allow={["owner"]}><Cashiers /></ProtectedRoute>} />
 
           {/* Auth */}
           <Route path="/login" element={<Login />} />
