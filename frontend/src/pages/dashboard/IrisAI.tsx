@@ -3,15 +3,19 @@ import { Icon } from "@iconify/react";
 import { ErrorState, Header, LoadingState, Sidebar } from "../../components";
 import ChatInput from "../../components/chat/ChatInput";
 import ChatMessage from "../../components/chat/ChatMessage";
+import QuotaUsageBar, { QuotaAlert } from "../../components/chat/QuotaUsageBar";
 import { Button } from "../../components/ui/button";
 import {
+    ChatRateLimitError,
     deleteChatSession,
+    getAgentQuota,
     getChatHistory,
     getChatSessions,
     renameChatSession,
     streamChat,
 } from "../../services/chat";
 import type {
+    AiQuotaStatus,
     ChatMessageData,
     ChatSession,
     SalesReportPayload,
@@ -21,7 +25,7 @@ import { toApiError } from "../../services/api";
 
 const EXAMPLE_PROMPTS = [
     {
-        label: "Laporan penjualan hari ini",
+        label: "Penjualan hari ini",
         icon: "lucide:bar-chart-3",
     },
     {
@@ -48,11 +52,13 @@ function createMessageId(): string {
 const IrisAI = () => {
     const { user } = useAuth();
     const sessionKey = `iris_session_id_${user?._id ?? "guest"}`;
+    const draftKey = `iris_draft_${user?._id ?? "guest"}`;
 
     const [hide, setHide] = useState(false);
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessageData[]>([]);
-    const [input, setInput] = useState("");
+    const [input, setInput] = useState(() => localStorage.getItem(draftKey) ?? "");
+    const [quota, setQuota] = useState<AiQuotaStatus | null>(null);
     const [isStreaming, setIsStreaming] = useState(false);
     const [statusText, setStatusText] = useState("");
     const [initializing, setInitializing] = useState(false);
@@ -114,9 +120,44 @@ const IrisAI = () => {
         }
     }, []);
 
+    const loadQuota = useCallback(async (): Promise<AiQuotaStatus | null> => {
+        try {
+            const status = await getAgentQuota();
+            setQuota(status);
+            return status;
+        } catch (error) {
+            console.error("Gagal memuat status kuota Iris AI.", error);
+            return null;
+        }
+    }, []);
+
+    const refreshQuotaAfterStream = useCallback(async () => {
+        let status = await loadQuota();
+        let attempts = 0;
+        while (status && status.active_requests > 0 && attempts < 120) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+            status = await loadQuota();
+            attempts += 1;
+        }
+    }, [loadQuota]);
+
     useEffect(() => {
         void loadSessions();
-    }, [loadSessions]);
+        void loadQuota();
+    }, [loadSessions, loadQuota]);
+
+    // Simpan draf ke localStorage agar tidak hilang saat reload atau error 429
+    const handleInputChange = useCallback(
+        (nextValue: string) => {
+            setInput(nextValue);
+            if (nextValue === "") {
+                localStorage.removeItem(draftKey);
+            } else {
+                localStorage.setItem(draftKey, nextValue);
+            }
+        },
+        [draftKey],
+    );
 
     useEffect(() => {
         const media = window.matchMedia("(min-width: 1024px)");
@@ -392,9 +433,15 @@ const IrisAI = () => {
                                 ),
                             );
                         },
+                        onQuota: (nextQuota) => setQuota(nextQuota),
                         onDone: (payload) => {
                             const finalText = payload.reply || accumulatedText;
                             const finalReport = payload.report ?? latestReport;
+                            if (payload.quota) {
+                                setQuota(payload.quota);
+                            } else {
+                                void loadQuota();
+                            }
                             if (payload.session_id) {
                                 setSessionId(payload.session_id);
                                 localStorage.setItem(sessionKey, payload.session_id);
@@ -437,7 +484,20 @@ const IrisAI = () => {
                                 : m,
                         ),
                     );
+                    void refreshQuotaAfterStream();
                 } else {
+                    if (err instanceof ChatRateLimitError) {
+                        if (err.quota) {
+                            setQuota(err.quota);
+                        } else {
+                            void refreshQuotaAfterStream();
+                        }
+                        // Pertahankan draf user bila ditolak 429
+                        setInput(promptText);
+                        localStorage.setItem(draftKey, promptText);
+                    } else {
+                        void refreshQuotaAfterStream();
+                    }
                     const errorMessage =
                         err instanceof Error && err.message
                             ? err.message
@@ -462,18 +522,27 @@ const IrisAI = () => {
                 setStatusText("");
             }
         },
-        [abortActiveStream, sessionId, sessionKey, syncSessionEntry],
+        [
+            abortActiveStream,
+            draftKey,
+            loadQuota,
+            refreshQuotaAfterStream,
+            sessionId,
+            sessionKey,
+            syncSessionEntry,
+        ],
     );
 
     const submitPrompt = useCallback(
         (rawText: string) => {
             const text = rawText.trim();
-            if (!text || isStreaming) return;
+            if (!text || isStreaming || quota?.blocked_100) return;
 
             const userMessageId = createMessageId();
             const assistantMessageId = createMessageId();
 
             setInput("");
+            localStorage.removeItem(draftKey);
             setMessages((prev) => [
                 ...prev,
                 { id: userMessageId, role: "user", content: text },
@@ -489,7 +558,7 @@ const IrisAI = () => {
 
             void runAssistantStream(text, assistantMessageId);
         },
-        [isStreaming, runAssistantStream],
+        [draftKey, isStreaming, quota?.blocked_100, runAssistantStream],
     );
 
     const handleSend = () => {
@@ -502,7 +571,7 @@ const IrisAI = () => {
 
     const handleRegenerateOrRetry = useCallback(
         (targetAssistantId: string) => {
-            if (isStreaming) return;
+            if (isStreaming || quota?.blocked_100) return;
             const targetIndex = messages.findIndex((m) => m.id === targetAssistantId);
             if (targetIndex === -1) return;
 
@@ -532,7 +601,7 @@ const IrisAI = () => {
 
             void runAssistantStream(precedingUserText, targetAssistantId);
         },
-        [isStreaming, messages, runAssistantStream],
+        [isStreaming, messages, quota?.blocked_100, runAssistantStream],
     );
 
     const isEmpty = messages.length === 0;
@@ -553,6 +622,42 @@ const IrisAI = () => {
                     hide={hide}
                     mobileOpen={mobileNavOpen}
                     handleClick={handleClick}
+                    compact
+                    actions={
+                        <div className="ml-auto flex min-w-0 items-center gap-1">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setShowSessions(true)}
+                                id="session-history-toggle"
+                                aria-label="Buka riwayat chat"
+                                aria-controls="session-history"
+                                aria-expanded={showSessions}
+                                title="Riwayat chat"
+                                className="size-11 shrink-0 lg:hidden"
+                            >
+                                <Icon
+                                    icon="lucide:panel-left-open"
+                                    width={19}
+                                    height={19}
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                            <QuotaUsageBar quota={quota} />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={handleNewChat}
+                                aria-label="Chat baru"
+                                title="Chat baru"
+                                className="size-11 shrink-0 lg:hidden"
+                            >
+                                <Icon icon="lucide:plus" width={20} height={20} aria-hidden="true" />
+                            </Button>
+                        </div>
+                    }
                 />
 
                 <div className="flex min-h-0 min-w-0 flex-1">
@@ -727,41 +832,6 @@ const IrisAI = () => {
 
                     {/* Area Chat Utama */}
                     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                        {!showSessions && (
-                            <div className="flex items-center justify-between gap-2 border-b border-gray-200/70 bg-[#fafafa]/90 px-3 py-2 sm:px-5">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setShowSessions(true)}
-                                    id="session-history-toggle"
-                                    aria-controls="session-history"
-                                    aria-expanded={showSessions}
-                                    className="min-h-10"
-                                >
-                                    <Icon
-                                        icon="lucide:panel-left-open"
-                                        width={15}
-                                        height={15}
-                                    />
-                                    <span>Riwayat Chat</span>
-                                </Button>
-
-                                {!isEmpty && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={handleNewChat}
-                                        className="min-h-10 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
-                                    >
-                                        <Icon icon="lucide:plus" width={15} height={15} />
-                                        <span>Chat Baru</span>
-                                    </Button>
-                                )}
-                            </div>
-                        )}
-
                         {initializing ? (
                             <LoadingState label="Memuat riwayat percakapan..." />
                         ) : historyError ? (
@@ -818,12 +888,15 @@ const IrisAI = () => {
                                         ))}
                                     </div>
 
+                                    <QuotaAlert quota={quota} />
                                     <ChatInput
                                         value={input}
-                                        onChange={setInput}
+                                        onChange={handleInputChange}
                                         onSubmit={handleSend}
                                         onStop={handleStop}
                                         isStreaming={isStreaming}
+                                        quotaBlocked={Boolean(quota?.blocked_100)}
+                                        maxChars={quota?.limits.max_input_chars ?? 2000}
                                     />
                                 </div>
                             </main>
@@ -846,7 +919,7 @@ const IrisAI = () => {
                                                 onRegenerate={handleRegenerateOrRetry}
                                                 onRetry={handleRegenerateOrRetry}
                                                 onFollowUp={submitPrompt}
-                                                disableActions={isStreaming}
+                                                disableActions={isStreaming || Boolean(quota?.blocked_100)}
                                             />
                                         ))}
                                         <div ref={bottomRef} className="h-1" />
@@ -870,13 +943,18 @@ const IrisAI = () => {
                                 )}
 
                                 <div className="flex justify-center border-t border-gray-200/70 bg-[#fafafa]/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-xs sm:px-6 sm:pb-5">
-                                    <ChatInput
-                                        value={input}
-                                        onChange={setInput}
-                                        onSubmit={handleSend}
-                                        onStop={handleStop}
-                                        isStreaming={isStreaming}
-                                    />
+                                    <div className="w-full max-w-3xl">
+                                        <QuotaAlert quota={quota} />
+                                        <ChatInput
+                                            value={input}
+                                            onChange={handleInputChange}
+                                            onSubmit={handleSend}
+                                            onStop={handleStop}
+                                            isStreaming={isStreaming}
+                                            quotaBlocked={Boolean(quota?.blocked_100)}
+                                            maxChars={quota?.limits.max_input_chars ?? 2000}
+                                        />
+                                    </div>
                                 </div>
                             </main>
                         )}

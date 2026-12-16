@@ -22,19 +22,19 @@ class DeepSeekService
       throw new RuntimeException('DEEPSEEK_API_KEY belum dikonfigurasi.');
     }
 
+    $maxOutputCap = (int) config('iris_quota.limits.max_output_tokens', 1500);
+    $effectiveMaxTokens = $maxTokens !== null ? min($maxOutputCap, $maxTokens) : $maxOutputCap;
+
     $payload = [
       'model' => (string) config('services.deepseek.model', 'deepseek-chat'),
       'messages' => $messages,
       'stream' => false,
+      'max_tokens' => $effectiveMaxTokens,
     ];
 
     if ($tools !== []) {
       $payload['tools'] = $tools;
       $payload['tool_choice'] = 'auto';
-    }
-
-    if ($maxTokens !== null) {
-      $payload['max_tokens'] = $maxTokens;
     }
 
     try {
@@ -62,7 +62,10 @@ class DeepSeekService
       throw new RuntimeException('Respons DeepSeek tidak memiliki pesan.');
     }
 
-    return $choice['message'];
+    $message = $choice['message'];
+    $message['usage'] = is_array($data['usage'] ?? null) ? $data['usage'] : null;
+
+    return $message;
   }
 
   /**
@@ -83,19 +86,20 @@ class DeepSeekService
       throw new RuntimeException('DEEPSEEK_API_KEY belum dikonfigurasi.');
     }
 
+    $maxOutputCap = (int) config('iris_quota.limits.max_output_tokens', 1500);
+    $effectiveMaxTokens = $maxTokens !== null ? min($maxOutputCap, $maxTokens) : $maxOutputCap;
+
     $payload = [
       'model' => (string) config('services.deepseek.model', 'deepseek-chat'),
       'messages' => $messages,
       'stream' => true,
+      'stream_options' => ['include_usage' => true],
+      'max_tokens' => $effectiveMaxTokens,
     ];
 
     if ($tools !== []) {
       $payload['tools'] = $tools;
       $payload['tool_choice'] = 'auto';
-    }
-
-    if ($maxTokens !== null) {
-      $payload['max_tokens'] = $maxTokens;
     }
 
     try {
@@ -121,8 +125,13 @@ class DeepSeekService
     $buffer = '';
     $content = '';
     $toolCalls = [];
+    $usage = null;
 
     while (! $body->eof()) {
+      if (function_exists('connection_aborted') && connection_aborted()) {
+        break;
+      }
+
       $chunk = $body->read(4096);
       if ($chunk === '') {
         continue;
@@ -146,6 +155,10 @@ class DeepSeekService
         $decoded = json_decode($dataStr, true);
         if (! is_array($decoded)) {
           continue;
+        }
+
+        if (isset($decoded['usage']) && is_array($decoded['usage'])) {
+          $usage = $decoded['usage'];
         }
 
         $delta = $decoded['choices'][0]['delta'] ?? null;
@@ -195,6 +208,7 @@ class DeepSeekService
     $result = [
       'role' => 'assistant',
       'content' => $content !== '' ? $content : null,
+      'usage' => $usage,
     ];
 
     if ($toolCalls !== []) {

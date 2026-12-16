@@ -9,6 +9,8 @@ type ChatInputProps = {
     onStop?: () => void;
     isStreaming?: boolean;
     disabled?: boolean;
+    quotaBlocked?: boolean;
+    maxChars?: number;
     placeholder?: string;
 };
 
@@ -19,9 +21,14 @@ const ChatInput = ({
     onStop,
     isStreaming = false,
     disabled = false,
+    quotaBlocked = false,
+    maxChars = 2000,
     placeholder = "Tanya omzet, produk terlaris, atau insight penjualan...",
 }: ChatInputProps) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const charCount = value.length;
+    const isOverLimit = charCount > maxChars;
+    const canSend = !isStreaming && !disabled && !quotaBlocked && !isOverLimit && value.trim() !== "";
 
     // Auto-resize tinggi textarea sesuai konten (maks 160px)
     useEffect(() => {
@@ -33,25 +40,28 @@ const ChatInput = ({
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        if (isStreaming || disabled || value.trim() === "") return;
+        if (!canSend) return;
         onSubmit();
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            if (!isStreaming && !disabled && value.trim() !== "") {
+            if (canSend) {
                 onSubmit();
             }
         }
     };
 
     return (
-        <form
-            onSubmit={handleSubmit}
-            className="w-full max-w-3xl"
-        >
-            <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white px-3.5 py-2 shadow-xs transition-colors focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
+        <form onSubmit={handleSubmit} className="w-full max-w-3xl">
+            <div
+                className={`flex items-end gap-2 rounded-2xl border bg-white px-3.5 py-2 shadow-xs transition-colors focus-within:ring-2 ${
+                    isOverLimit
+                        ? "border-red-300 focus-within:border-red-400 focus-within:ring-red-100"
+                        : "border-gray-200 focus-within:border-blue-400 focus-within:ring-blue-100"
+                }`}
+            >
                 <textarea
                     ref={textareaRef}
                     rows={1}
@@ -59,7 +69,11 @@ const ChatInput = ({
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder={placeholder}
+                    placeholder={
+                        quotaBlocked
+                            ? "Kuota tercapai. Draf Anda tetap tersimpan hingga kuota reset."
+                            : placeholder
+                    }
                     className="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed text-gray-900 outline-none placeholder:text-gray-400 sm:text-[15px]"
                 />
 
@@ -80,17 +94,34 @@ const ChatInput = ({
                         type="submit"
                         size="icon"
                         aria-label="Kirim pesan"
-                        title="Kirim pesan"
-                        disabled={disabled || value.trim() === ""}
+                        title={
+                            quotaBlocked
+                                ? "Kuota telah habis"
+                                : isOverLimit
+                                  ? `Maksimal ${maxChars} karakter`
+                                  : "Kirim pesan"
+                        }
+                        disabled={!canSend}
                         className="size-10 shrink-0 rounded-xl"
                     >
                         <Icon icon="lucide:arrow-up" width={18} height={18} />
                     </Button>
                 )}
             </div>
-            <p className="mt-1.5 hidden text-center text-[11px] text-gray-400 sm:block">
-                Enter untuk kirim • Shift+Enter untuk baris baru
-            </p>
+            <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-gray-400">
+                <span className="hidden sm:inline">
+                    Enter untuk kirim • Shift+Enter untuk baris baru
+                </span>
+                {(charCount >= Math.floor(maxChars * 0.75) || isOverLimit) && (
+                    <span
+                        className={`ml-auto tabular-nums ${
+                            isOverLimit ? "font-semibold text-red-600" : "text-gray-500"
+                        }`}
+                    >
+                        {charCount.toLocaleString("id-ID")} / {maxChars.toLocaleString("id-ID")} karakter
+                    </span>
+                )}
+            </div>
         </form>
     );
 };

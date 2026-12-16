@@ -86,4 +86,72 @@ class DeepSeekServiceTest extends TestCase
       $this->assertStringContainsString('Invalid request schema', $e->getMessage());
     }
   }
+
+  public function test_it_caps_max_tokens_at_1500_and_returns_usage(): void
+  {
+    config([
+      'services.deepseek.api_key' => 'test-key',
+      'services.deepseek.base_url' => 'https://api.deepseek.test/chat/completions',
+      'iris_quota.limits.max_output_tokens' => 1500,
+    ]);
+
+    Http::fake([
+      '*' => Http::response([
+        'choices' => [
+          ['message' => ['role' => 'assistant', 'content' => 'Ringkasan']],
+        ],
+        'usage' => [
+          'prompt_cache_hit_tokens' => 420,
+          'prompt_cache_miss_tokens' => 180,
+          'completion_tokens' => 95,
+        ],
+      ], 200),
+    ]);
+
+    $response = app(DeepSeekService::class)->chat(
+      [['role' => 'user', 'content' => 'Halo']],
+      [],
+      5000
+    );
+
+    $this->assertSame(420, $response['usage']['prompt_cache_hit_tokens']);
+    $this->assertSame(95, $response['usage']['completion_tokens']);
+    Http::assertSent(function ($request): bool {
+      return $request['max_tokens'] === 1500;
+    });
+  }
+
+  public function test_stream_chat_returns_provider_usage_from_the_final_sse_chunk(): void
+  {
+    config([
+      'services.deepseek.api_key' => 'test-key',
+      'services.deepseek.base_url' => 'https://api.deepseek.test/chat/completions',
+    ]);
+
+    Http::fake([
+      '*' => Http::response(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Halo\"}}]}\n\n"
+        . "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\"total_tokens\":15}}\n\n"
+        . "data: [DONE]\n\n",
+        200
+      ),
+    ]);
+
+    $chunks = [];
+    $response = app(DeepSeekService::class)->streamChat(
+      [['role' => 'user', 'content' => 'Halo']],
+      [],
+      function (string $chunk) use (&$chunks): void {
+        $chunks[] = $chunk;
+      }
+    );
+
+    $this->assertSame('Halo', $response['content']);
+    $this->assertSame(15, $response['usage']['total_tokens']);
+    $this->assertSame(['Halo'], $chunks);
+    Http::assertSent(function ($request): bool {
+      return $request['stream'] === true
+        && $request['stream_options']['include_usage'] === true;
+    });
+  }
 }

@@ -1,13 +1,22 @@
 import { Icon } from "@iconify/react";
+import type { ReactNode } from "react";
 
 type HeaderProps = {
     hide: boolean;
     mobileOpen: boolean;
     handleClick: () => void;
+    actions?: ReactNode;
+    compact?: boolean;
 };
 
-const Header = ({ hide, mobileOpen, handleClick }: HeaderProps) => (
-    <header className="sticky top-0 z-20 flex h-fit min-w-0 items-center gap-3 border-b border-gray-300 bg-neutral-50 px-4 py-2 font-semibold sm:px-5 md:px-7 md:py-2.5">
+const Header = ({ hide, mobileOpen, handleClick, actions, compact = false }: HeaderProps) => (
+    <header
+        className={`sticky top-0 z-20 flex min-w-0 shrink-0 items-center gap-3 border-b border-gray-300 bg-neutral-50 font-semibold ${
+            compact
+                ? "relative h-14 px-3 py-0 sm:px-5 md:px-7"
+                : "h-fit px-4 py-2 sm:px-5 md:px-7 md:py-2.5"
+        }`}
+    >
         <button
             type="button"
             onClick={handleClick}
@@ -28,6 +37,7 @@ const Header = ({ hide, mobileOpen, handleClick }: HeaderProps) => (
         >
             <Icon className="text-xl" icon={hide ? "f7:sidebar-left" : "iconoir:sidebar-collapse"} aria-hidden="true" />
         </button>
+        {actions}
     </header>
 );
 

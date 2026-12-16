@@ -41,6 +41,7 @@ Route::prefix('v1')->group(function () {
         });
 
         // AI Agent Endpoints (khusus role owner)
+        Route::get('/agent/quota', [AgentController::class, 'quotaStatus']);
         Route::post('/agent/chat', [AgentController::class, 'chat']);
         Route::post('/agent/chat/stream', [AgentController::class, 'chatStream']);
         Route::get('/agent/history', [AgentController::class, 'history']);

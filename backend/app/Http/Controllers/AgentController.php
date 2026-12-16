@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\QuotaExceededException;
 use App\Models\AgentConversation;
+use App\Services\AiQuotaService;
 use App\Services\AnalyticsService;
 use App\Services\DeepSeekService;
 use Carbon\Carbon;
@@ -22,8 +24,27 @@ class AgentController extends Controller
 
   public function __construct(
     private readonly AnalyticsService $analyticsService,
-    private readonly DeepSeekService $deepSeekService
+    private readonly DeepSeekService $deepSeekService,
+    private readonly AiQuotaService $quotaService
   ) {}
+
+  /**
+   * GET /api/v1/agent/quota
+   */
+  public function quotaStatus(Request $request): JsonResponse
+  {
+    $user = $request->attributes->get('jwt_user') ?? $request->user();
+
+    if ($forbidden = $this->ensureOwnerRole($user)) {
+      return $forbidden;
+    }
+
+    $userId = (string) ($user['id'] ?? $user['_id'] ?? $user->id ?? '');
+
+    return response()->json([
+      'quota' => $this->quotaService->getQuotaStatus($userId),
+    ], 200);
+  }
 
   /**
    * POST /api/v1/agent/chat
@@ -50,9 +71,19 @@ class AgentController extends Controller
       return $this->validationErrorResponse($validator);
     }
 
+    $reservation = null;
+    $accumulatedUsage = [
+      'input_cache_hit' => 0,
+      'input_cache_miss' => 0,
+      'output' => 0,
+      'total_tokens' => 0,
+    ];
+
     try {
       $userId = (string) ($user['id'] ?? $user['_id'] ?? $user->id ?? '');
       $messageText = trim((string) $request->input('message'));
+      $this->quotaService->validateInputLength($messageText);
+
       $sessionId = $request->filled('session_id')
         ? (string) $request->input('session_id')
         : 'sess-' . Str::lower(Str::random(12));
@@ -77,18 +108,61 @@ class AgentController extends Controller
         'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
       ];
 
-      $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages);
-      $today = Carbon::now(config('app.timezone', 'Asia/Makassar'))->toDateString();
+      $tz = (string) config('iris_quota.timezone', 'Asia/Makassar');
+      $today = Carbon::now($tz)->toDateString();
 
+      // Hemat token: pertanyaan cepat "Penjualan hari ini" langsung dari DB tanpa memanggil AI
+      if ($this->isDirectTodaySalesQuery($messageText)) {
+        $reportPayload = $this->analyticsService->getSalesReportData($today, $today);
+        $finalReplyText = $this->buildDirectTodayNarrative($reportPayload);
+
+        $existingMessages[] = [
+          '_id' => (string) new ObjectId(),
+          'sender' => 'agent',
+          'text' => $finalReplyText,
+          'report' => $reportPayload,
+          'function_call' => [
+            'id' => null,
+            'name' => 'get_sales_report',
+            'arguments' => ['start_date' => $today, 'end_date' => $today],
+            'result' => $reportPayload,
+          ],
+          'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+        ];
+
+        if (empty($conversation->title)) {
+          $conversation->title = 'Laporan Penjualan Hari Ini';
+        }
+
+        $conversation->messages = $existingMessages;
+        $conversation->last_message_at = now();
+        $conversation->save();
+
+        return response()->json([
+          'reply' => $finalReplyText,
+          'session_id' => $sessionId,
+          'title' => $conversation->title,
+          'report' => $reportPayload,
+          'function_call_executed' => null,
+          'usage' => $accumulatedUsage,
+          'quota' => $this->quotaService->getQuotaStatus($userId),
+        ], 200);
+      }
+
+      $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages, $today);
       array_unshift($deepSeekMessages, [
         'role' => 'system',
-        'content' => $this->buildSystemPrompt($today),
+        'content' => $this->buildSystemPrompt(),
       ]);
+
+      $estimatedInput = $this->estimateInputTokens($deepSeekMessages);
+      $reservation = $this->quotaService->reserveForRequest($userId, $estimatedInput);
 
       $response = $this->deepSeekService->chat(
         $deepSeekMessages,
         $this->buildAnalyticsTools()
       );
+      $this->accumulateUsage($accumulatedUsage, $response['usage'] ?? null);
       $toolCall = $this->extractToolCall($response);
 
       $executedPayload = null;
@@ -102,6 +176,7 @@ class AgentController extends Controller
         $args = is_array($args) ? $args : [];
         $toolResult = $this->executeAnalyticsFunction($functionName, $args);
         $reportPayload = $this->resolveStructuredReport($functionName, $args, $toolResult);
+        $modelToolPayload = $this->summarizeToolResultForModel($functionName, $toolResult);
 
         $executedPayload = [
           'name' => $functionName,
@@ -118,7 +193,7 @@ class AgentController extends Controller
         $followUpMessages[] = [
           'role' => 'tool',
           'tool_call_id' => (string) ($toolCall['id'] ?? ''),
-          'content' => json_encode($toolResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+          'content' => json_encode($modelToolPayload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
         ];
         if ($reportPayload !== null) {
           $followUpMessages[] = [
@@ -131,6 +206,7 @@ class AgentController extends Controller
           $followUpMessages,
           []
         );
+        $this->accumulateUsage($accumulatedUsage, $secondResponse['usage'] ?? null);
         $extractedSecondText = trim((string) ($secondResponse['content'] ?? ''));
         $finalReplyText = $extractedSecondText !== ''
           ? $extractedSecondText
@@ -167,12 +243,17 @@ class AgentController extends Controller
       }
 
       if (empty($conversation->title)) {
-        $conversation->title = $this->generateSessionTitle($messageText);
+        $titleRes = $this->generateSessionTitle($messageText);
+        $conversation->title = $titleRes['title'];
+        $this->accumulateUsage($accumulatedUsage, $titleRes['usage']);
       }
 
       $conversation->messages = $existingMessages;
       $conversation->last_message_at = now();
       $conversation->save();
+
+      $quotaSnapshot = $this->quotaService->settleReservation($userId, $reservation, $accumulatedUsage);
+      $reservation = null;
 
       return response()->json([
         'reply' => $finalReplyText,
@@ -180,7 +261,11 @@ class AgentController extends Controller
         'title' => $conversation->title,
         'report' => $reportPayload,
         'function_call_executed' => $executedPayload,
+        'usage' => $accumulatedUsage,
+        'quota' => $quotaSnapshot,
       ], 200);
+    } catch (QuotaExceededException $e) {
+      return response()->json($e->toResponseArray(), 429);
     } catch (Throwable $e) {
       Log::error('Agent chat error', [
         'message' => $e->getMessage(),
@@ -191,6 +276,10 @@ class AgentController extends Controller
         'success' => false,
         'message' => 'Terjadi kesalahan internal pada server',
       ], 500);
+    } finally {
+      if ($reservation !== null && isset($userId)) {
+        $this->quotaService->settleReservation($userId, $reservation, $accumulatedUsage);
+      }
     }
   }
 
@@ -226,7 +315,66 @@ class AgentController extends Controller
       ? (string) $request->input('session_id')
       : 'sess-' . Str::lower(Str::random(12));
 
-    return new StreamedResponse(function () use ($userId, $messageText, $sessionId): void {
+    try {
+      $this->quotaService->validateInputLength($messageText);
+    } catch (QuotaExceededException $e) {
+      return response()->json($e->toResponseArray(), 429);
+    }
+
+    $tz = (string) config('iris_quota.timezone', 'Asia/Makassar');
+    $today = Carbon::now($tz)->toDateString();
+    $isDirectToday = $this->isDirectTodaySalesQuery($messageText);
+
+    $conversation = AgentConversation::firstOrCreate(
+      [
+        'session_id' => $sessionId,
+        'user_id' => $userId,
+      ],
+      [
+        'messages' => [],
+      ]
+    );
+
+    $existingMessages = is_array($conversation->messages) ? $conversation->messages : [];
+    $existingMessages[] = [
+      '_id' => (string) new ObjectId(),
+      'sender' => 'user',
+      'text' => $messageText,
+      'function_call' => null,
+      'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+    ];
+
+    $reservation = null;
+    $deepSeekMessages = [];
+    $estimatedInput = 0;
+
+    if (! $isDirectToday) {
+      $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages, $today);
+      array_unshift($deepSeekMessages, [
+        'role' => 'system',
+        'content' => $this->buildSystemPrompt(),
+      ]);
+
+      try {
+        $estimatedInput = $this->estimateInputTokens($deepSeekMessages);
+        $reservation = $this->quotaService->reserveForRequest($userId, $estimatedInput);
+      } catch (QuotaExceededException $e) {
+        return response()->json($e->toResponseArray(), 429);
+      }
+    }
+
+    return new StreamedResponse(function () use (
+      $userId,
+      $messageText,
+      $sessionId,
+      $today,
+      $isDirectToday,
+      $conversation,
+      $existingMessages,
+      $deepSeekMessages,
+      $estimatedInput,
+      &$reservation
+    ): void {
       $emit = static function (string $event, array $data): void {
         echo "event: {$event}\n";
         echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
@@ -236,46 +384,72 @@ class AgentController extends Controller
         @flush();
       };
 
+      $accumulatedUsage = [
+        'input_cache_hit' => 0,
+        'input_cache_miss' => 0,
+        'output' => 0,
+        'total_tokens' => 0,
+      ];
+      $streamedChars = 0;
+
       try {
-        $emit('status', ['message' => 'Memahami pertanyaan...']);
+        if ($isDirectToday) {
+          $emit('status', ['message' => 'Mengambil data penjualan...']);
+          $reportPayload = $this->analyticsService->getSalesReportData($today, $today);
+          $finalReplyText = $this->buildDirectTodayNarrative($reportPayload);
 
-        $conversation = AgentConversation::firstOrCreate(
-          [
+          $emit('report', ['report' => $reportPayload]);
+          $emit('delta', ['text' => $finalReplyText]);
+
+          $existingMessages[] = [
+            '_id' => (string) new ObjectId(),
+            'sender' => 'agent',
+            'text' => $finalReplyText,
+            'report' => $reportPayload,
+            'function_call' => [
+              'id' => null,
+              'name' => 'get_sales_report',
+              'arguments' => ['start_date' => $today, 'end_date' => $today],
+              'result' => $reportPayload,
+            ],
+            'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+          ];
+
+          if (empty($conversation->title)) {
+            $conversation->title = 'Laporan Penjualan Hari Ini';
+          }
+
+          $conversation->messages = $existingMessages;
+          $conversation->last_message_at = now();
+          $conversation->save();
+
+          $emit('done', [
             'session_id' => $sessionId,
-            'user_id' => $userId,
-          ],
-          [
-            'messages' => [],
-          ]
-        );
+            'title' => $conversation->title,
+            'reply' => $finalReplyText,
+            'report' => $reportPayload,
+            'quota' => $this->quotaService->getQuotaStatus($userId),
+          ]);
 
-        $existingMessages = is_array($conversation->messages) ? $conversation->messages : [];
+          return;
+        }
 
-        $existingMessages[] = [
-          '_id' => (string) new ObjectId(),
-          'sender' => 'user',
-          'text' => $messageText,
-          'function_call' => null,
-          'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
-        ];
-
-        $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages);
-        $today = Carbon::now(config('app.timezone', 'Asia/Makassar'))->toDateString();
-
-        array_unshift($deepSeekMessages, [
-          'role' => 'system',
-          'content' => $this->buildSystemPrompt($today),
-        ]);
+        $emit('status', ['message' => 'Memahami pertanyaan...']);
 
         $streamedPass1 = '';
         $response = $this->deepSeekService->streamChat(
           $deepSeekMessages,
           $this->buildAnalyticsTools(),
-          function (string $chunk) use ($emit, &$streamedPass1): void {
+          function (string $chunk) use ($emit, &$streamedPass1, &$streamedChars): void {
             $streamedPass1 .= $chunk;
+            $streamedChars += mb_strlen($chunk, 'UTF-8');
             $emit('delta', ['text' => $chunk]);
           }
         );
+        $this->accumulateUsage($accumulatedUsage, $response['usage'] ?? null);
+        if (connection_aborted()) {
+          return;
+        }
 
         $toolCall = $this->extractToolCall($response);
         $reportPayload = null;
@@ -294,6 +468,7 @@ class AgentController extends Controller
 
           $toolResult = $this->executeAnalyticsFunction($functionName, $args);
           $reportPayload = $this->resolveStructuredReport($functionName, $args, $toolResult);
+          $modelToolPayload = $this->summarizeToolResultForModel($functionName, $toolResult);
 
           if ($reportPayload !== null) {
             $emit('report', ['report' => $reportPayload]);
@@ -310,7 +485,7 @@ class AgentController extends Controller
           $followUpMessages[] = [
             'role' => 'tool',
             'tool_call_id' => (string) ($toolCall['id'] ?? ''),
-            'content' => json_encode($toolResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'content' => json_encode($modelToolPayload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
           ];
           if ($reportPayload !== null) {
             $followUpMessages[] = [
@@ -320,14 +495,19 @@ class AgentController extends Controller
           }
 
           $streamedPass2 = '';
-          $this->deepSeekService->streamChat(
+          $secondResp = $this->deepSeekService->streamChat(
             $followUpMessages,
             [],
-            function (string $chunk) use ($emit, &$streamedPass2): void {
+            function (string $chunk) use ($emit, &$streamedPass2, &$streamedChars): void {
               $streamedPass2 .= $chunk;
+              $streamedChars += mb_strlen($chunk, 'UTF-8');
               $emit('delta', ['text' => $chunk]);
             }
           );
+          $this->accumulateUsage($accumulatedUsage, $secondResp['usage'] ?? null);
+          if (connection_aborted()) {
+            return;
+          }
 
           $finalReplyText = trim($streamedPass2);
           if ($finalReplyText === '') {
@@ -367,27 +547,78 @@ class AgentController extends Controller
         }
 
         if (empty($conversation->title)) {
-          $conversation->title = $this->generateSessionTitle($messageText);
+          $titleRes = $this->generateSessionTitle($messageText);
+          $conversation->title = $titleRes['title'];
+          $this->accumulateUsage($accumulatedUsage, $titleRes['usage']);
+        }
+
+        if (connection_aborted()) {
+          return;
+        }
+
+        // Fallback estimasi jika provider stream tidak menyertakan field usage
+        if ($accumulatedUsage['total_tokens'] === 0 && $streamedChars > 0) {
+          $estOut = max(1, (int) ceil($streamedChars / 4));
+          $accumulatedUsage['input_cache_miss'] = $estimatedInput ?? 300;
+          $accumulatedUsage['output'] = $estOut;
+          $accumulatedUsage['total_tokens'] = $accumulatedUsage['input_cache_miss'] + $estOut;
         }
 
         $conversation->messages = $existingMessages;
         $conversation->last_message_at = now();
         $conversation->save();
 
+        $quotaSnapshot = null;
+        if ($reservation !== null) {
+          $quotaSnapshot = $this->quotaService->settleReservation($userId, $reservation, $accumulatedUsage);
+          $reservation = null;
+        }
+
         $emit('done', [
           'session_id' => $sessionId,
           'title' => $conversation->title,
           'reply' => $finalReplyText,
           'report' => $reportPayload,
+          'quota' => $quotaSnapshot ?? $this->quotaService->getQuotaStatus($userId),
         ]);
       } catch (Throwable $e) {
         Log::error('Agent chat stream error', [
           'message' => $e->getMessage(),
         ]);
 
+        $quotaSnapshot = null;
+        if ($reservation !== null) {
+          if ($accumulatedUsage['output'] === 0 && $streamedChars > 0) {
+            $estOut = max(1, (int) ceil($streamedChars / 4));
+            $accumulatedUsage['output'] = $estOut;
+            $accumulatedUsage['input_cache_miss'] = max(
+              $accumulatedUsage['input_cache_miss'],
+              $estimatedInput
+            );
+            $accumulatedUsage['total_tokens'] += $estOut;
+          }
+          $quotaSnapshot = $this->quotaService->settleReservation($userId, $reservation, $accumulatedUsage);
+          $reservation = null;
+        }
+
         $emit('error', [
           'message' => $e->getMessage() !== '' ? $e->getMessage() : 'Terjadi kesalahan internal pada server',
+          'quota' => $quotaSnapshot ?? $this->quotaService->getQuotaStatus($userId),
         ]);
+      } finally {
+        if ($reservation !== null) {
+          if ($accumulatedUsage['output'] === 0 && $streamedChars > 0) {
+            $estOut = max(1, (int) ceil($streamedChars / 4));
+            if ($accumulatedUsage['total_tokens'] === 0) {
+              $accumulatedUsage['input_cache_miss'] = $estimatedInput;
+              $accumulatedUsage['total_tokens'] += $estimatedInput;
+            }
+            $accumulatedUsage['output'] = $estOut;
+            $accumulatedUsage['total_tokens'] += $estOut;
+          }
+          $this->quotaService->settleReservation($userId, $reservation, $accumulatedUsage);
+          $reservation = null;
+        }
       }
     }, 200, [
       'Content-Type' => 'text/event-stream; charset=utf-8',
@@ -666,12 +897,15 @@ class AgentController extends Controller
   }
 
   /**
+   * Kirim maksimal 6 pesan terakhir untuk menghemat token.
+   *
    * @param  array<int, array<string, mixed>>  $messages
    * @return array<int, array{role: string, content: string}>
    */
-  private function buildDeepSeekMessages(array $messages): array
+  private function buildDeepSeekMessages(array $messages, string $today = ''): array
   {
-    $windowed = count($messages) > 25 ? array_slice($messages, -25) : $messages;
+    $maxHistory = max(1, (int) config('iris_quota.limits.max_history_messages', 6));
+    $windowed = count($messages) > $maxHistory ? array_slice($messages, -$maxHistory) : $messages;
 
     while (! empty($windowed) && ($windowed[0]['sender'] ?? 'user') !== 'user') {
       array_shift($windowed);
@@ -691,13 +925,22 @@ class AgentController extends Controller
       }
     }
 
+    if ($today !== '' && ! empty($deepSeekMessages)) {
+      $lastIdx = count($deepSeekMessages) - 1;
+      if ($deepSeekMessages[$lastIdx]['role'] === 'user') {
+        $deepSeekMessages[$lastIdx]['content'] .= "\n[Konteks: Tanggal hari ini {$today} WITA]";
+      }
+    }
+
     return $deepSeekMessages;
   }
 
   /**
-   * Generate judul sesi singkat (4-6 kata) dari pesan pertama user.
+   * Generate judul sesi singkat (4-6 kata) dari pesan pertama user dan kembalikan usage-nya.
+   *
+   * @return array{title: string, usage: array<string, mixed>|null}
    */
-  private function generateSessionTitle(string $messageText): string
+  private function generateSessionTitle(string $messageText): array
   {
     $fallback = Str::limit(trim($messageText), 40, '');
 
@@ -713,17 +956,29 @@ class AgentController extends Controller
 
       $generated = trim((string) ($response['content'] ?? ''));
       $generated = trim($generated, "\"'`.");
+      $usage = is_array($response['usage'] ?? null) ? $response['usage'] : null;
 
       if ($generated !== '') {
-        return Str::limit($generated, 100, '');
+        return [
+          'title' => Str::limit($generated, 100, ''),
+          'usage' => $usage,
+        ];
       }
+
+      return [
+        'title' => $fallback !== '' ? $fallback : 'Percakapan Baru',
+        'usage' => $usage,
+      ];
     } catch (Throwable $e) {
       Log::warning('Failed to generate session title', [
         'message' => $e->getMessage(),
       ]);
     }
 
-    return $fallback !== '' ? $fallback : 'Percakapan Baru';
+    return [
+      'title' => $fallback !== '' ? $fallback : 'Percakapan Baru',
+      'usage' => null,
+    ];
   }
 
   /**
@@ -954,16 +1209,109 @@ class AgentController extends Controller
     }
   }
 
-  private function buildSystemPrompt(string $today): string
+  /**
+   * System prompt singkat & statis agar selalu kena prefix cache hit DeepSeek.
+   */
+  private function buildSystemPrompt(): string
   {
-    return "Kamu adalah Iris, asisten AI analitik penjualan untuk pemilik usaha kafe (owner). " .
-      "Tanggal hari ini adalah {$today} (zona waktu WITA). " .
-      "Jawab pertanyaan dalam Bahasa Indonesia yang jelas, ramah, akurat, dan ringkas. " .
-      "Aturan penting:\n" .
-      "1. Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan pernah mengarang angka.\n" .
-      "2. Untuk pertanyaan laporan/ringkasan penjualan (seperti penjualan hari ini, kemarin, minggu ini, bulan ini, atau omzet & produk terlaris suatu periode), utamakan tool get_sales_report.\n" .
-      "3. Untuk pertanyaan spesifik (jam tersibuk, produk margin rendah/kurang laku, perbandingan dua periode, tren, atau anomali), gunakan tool spesifik yang sesuai.\n" .
-      "4. Untuk pertanyaan umum/percakapan biasa yang tidak meminta laporan penjualan, jawab langsung sebagai teks Markdown yang rapi tanpa memaksakan format laporan.";
+    return "Kamu adalah Iris, asisten AI analitik penjualan untuk pemilik kafe (owner). " .
+      "Jawab dalam Bahasa Indonesia yang jelas, ramah, akurat, dan ringkas. " .
+      "Aturan:\n" .
+      "1. Gunakan function tool bila membutuhkan data penjualan aktual; jangan mengarang angka.\n" .
+      "2. Untuk laporan/ringkasan penjualan suatu periode, gunakan get_sales_report.\n" .
+      "3. Untuk pertanyaan spesifik (jam tersibuk, margin rendah, perbandingan, tren, anomali), gunakan tool spesifik yang sesuai.\n" .
+      "4. Pertanyaan umum dijawab sebagai teks Markdown biasa tanpa format laporan.";
+  }
+
+  /**
+   * @param  array{input_cache_hit: int, input_cache_miss: int, output: int, total_tokens: int}  $target
+   * @param  array<string, mixed>|null  $rawUsage
+   */
+  private function accumulateUsage(array &$target, ?array $rawUsage): void
+  {
+    $parsed = $this->quotaService->extractUsageTokens($rawUsage);
+    $target['input_cache_hit'] += $parsed['input_cache_hit'];
+    $target['input_cache_miss'] += $parsed['input_cache_miss'];
+    $target['output'] += $parsed['output'];
+    $target['total_tokens'] += $parsed['total_tokens'];
+  }
+
+  /**
+   * @param  array<int, array<string, mixed>>  $messages
+   */
+  private function estimateInputTokens(array $messages): int
+  {
+    $chars = 0;
+    foreach ($messages as $msg) {
+      $chars += mb_strlen((string) ($msg['content'] ?? ''), 'UTF-8');
+    }
+
+    return max(150, (int) ceil($chars / 3) + 120);
+  }
+
+  /**
+   * @param  array<string, mixed>  $toolResult
+   * @return array<string, mixed>
+   */
+  private function summarizeToolResultForModel(string $functionName, array $toolResult): array
+  {
+    if ($functionName === 'get_sales_report') {
+      return [
+        'title' => $toolResult['title'] ?? null,
+        'period' => $toolResult['period'] ?? null,
+        'is_empty' => $toolResult['is_empty'] ?? false,
+        'kpi' => $toolResult['kpi'] ?? null,
+        'comparison' => $toolResult['comparison'] ?? null,
+        'top_products' => $toolResult['top_products'] ?? [],
+        'table_summary' => $toolResult['table_summary'] ?? null,
+      ];
+    }
+
+    return $toolResult;
+  }
+
+  private function isDirectTodaySalesQuery(string $messageText): bool
+  {
+    $normalized = Str::lower(trim($messageText));
+    $normalized = rtrim($normalized, "?!. ");
+
+    return in_array($normalized, [
+      'penjualan hari ini',
+      'laporan penjualan hari ini',
+      'omzet hari ini',
+      'ringkasan penjualan hari ini',
+    ], true);
+  }
+
+  /**
+   * @param  array<string, mixed>  $report
+   */
+  private function buildDirectTodayNarrative(array $report): string
+  {
+    $kpi = is_array($report['kpi'] ?? null) ? $report['kpi'] : [];
+    $trx = (int) ($kpi['total_transactions'] ?? 0);
+    $qty = (int) ($kpi['total_qty'] ?? 0);
+    $omzet = number_format((float) ($kpi['total_omzet'] ?? 0), 0, ',', '.');
+
+    if ($trx === 0) {
+      return "### Kesimpulan\nBelum ada transaksi penjualan yang tercatat hari ini.\n\n"
+        . "### Saran Tindakan\n- Pastikan aplikasi kasir terhubung dan transaksi telah disinkronkan.\n"
+        . "- Cek kembali laporan setelah transaksi pertama masuk.";
+    }
+
+    $topName = (string) ($kpi['top_product']['product_name'] ?? '-');
+    $topQty = (int) ($kpi['top_product']['total_qty'] ?? 0);
+    $comp = is_array($report['comparison'] ?? null) ? $report['comparison'] : null;
+    $compText = $comp !== null
+      ? ' (' . (((float) ($comp['omzet_percentage'] ?? 0)) >= 0 ? '+' : '')
+        . number_format((float) ($comp['omzet_percentage'] ?? 0), 1, '.', '') . '% dibanding kemarin)'
+      : '';
+
+    return "### Kesimpulan\nTotal penjualan hari ini mencapai **Rp{$omzet}**{$compText} dari **{$trx} transaksi** ({$qty} item terjual).\n\n"
+      . "### Insight\n- Produk paling laris hari ini adalah **{$topName}** sebanyak {$topQty} item.\n"
+      . "- Data diambil langsung dari transaksi terbaru tanpa pemakaian kuota AI.\n\n"
+      . "### Saran Tindakan\n- Pantau stok bahan baku untuk **{$topName}** agar tetap tersedia di jam ramai.\n"
+      . "- Klik chip pertanyaan lanjutan di bawah untuk analisis jam tersibuk atau perbandingan detail.";
   }
 
   private function buildReportNarrativeInstruction(): string

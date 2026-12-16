@@ -110,15 +110,80 @@ export type RenameSessionResponse = {
     title: string;
 };
 
+export type AiQuotaStatus = {
+    timezone: string;
+    active_requests: number;
+    window: {
+        used_tokens: number;
+        limit_tokens: number;
+        percentage: number;
+        hours: number;
+        started_at: string | null;
+        reset_at: string | null;
+        reset_label: string;
+        is_exhausted: boolean;
+    };
+    daily: {
+        used_tokens: number;
+        limit_tokens: number;
+        percentage: number;
+        reset_at: string;
+        reset_label: string;
+        is_exhausted: boolean;
+    };
+    monthly: {
+        used_cost_idr: number;
+        limit_cost_idr: number;
+        percentage: number;
+        reset_at: string;
+        reset_label: string;
+        is_exhausted: boolean;
+    };
+    limits: {
+        max_input_chars: number;
+        max_output_tokens: number;
+        max_messages_per_minute: number;
+    };
+    warning_80: boolean;
+    blocked_100: boolean;
+};
+
+export class ChatRateLimitError extends Error {
+    status = 429;
+    limitType?: string;
+    resetAt?: string | null;
+    retryAfterSeconds?: number | null;
+    quota?: AiQuotaStatus | null;
+
+    constructor(
+        message: string,
+        details?: {
+            limitType?: string;
+            resetAt?: string | null;
+            retryAfterSeconds?: number | null;
+            quota?: AiQuotaStatus | null;
+        },
+    ) {
+        super(message);
+        this.name = "ChatRateLimitError";
+        this.limitType = details?.limitType;
+        this.resetAt = details?.resetAt;
+        this.retryAfterSeconds = details?.retryAfterSeconds;
+        this.quota = details?.quota;
+    }
+}
+
 export type StreamChatCallbacks = {
     onStatus?: (message: string) => void;
     onReport?: (report: SalesReportPayload) => void;
     onDelta?: (chunk: string) => void;
+    onQuota?: (quota: AiQuotaStatus) => void;
     onDone?: (payload: {
         session_id: string;
         title: string;
         reply: string;
         report: SalesReportPayload | null;
+        quota?: AiQuotaStatus | null;
     }) => void;
 };
 
@@ -170,14 +235,31 @@ export async function streamChat(
 
     if (!response.ok) {
         let errorMessage = `Permintaan gagal (${response.status})`;
+        let parsedBody: Record<string, unknown> | null = null;
         try {
-            const errJson = (await response.json()) as { message?: string };
-            if (errJson?.message) {
-                errorMessage = errJson.message;
+            parsedBody = (await response.json()) as Record<string, unknown>;
+            if (typeof parsedBody?.message === "string" && parsedBody.message) {
+                errorMessage = parsedBody.message;
             }
         } catch {
             // abaikan gagal parse JSON
         }
+
+        if (response.status === 429) {
+            throw new ChatRateLimitError(errorMessage, {
+                limitType: typeof parsedBody?.limit_type === "string" ? parsedBody.limit_type : undefined,
+                resetAt: typeof parsedBody?.reset_at === "string" ? parsedBody.reset_at : null,
+                retryAfterSeconds:
+                    typeof parsedBody?.retry_after_seconds === "number"
+                        ? parsedBody.retry_after_seconds
+                        : null,
+                quota:
+                    parsedBody?.quota && typeof parsedBody.quota === "object"
+                        ? (parsedBody.quota as AiQuotaStatus)
+                        : null,
+            });
+        }
+
         throw new Error(errorMessage);
     }
 
@@ -226,8 +308,12 @@ export async function streamChat(
                 title: String(parsed.title ?? "Percakapan Baru"),
                 reply: String(parsed.reply ?? ""),
                 report: (parsed.report as SalesReportPayload | null | undefined) ?? null,
+                quota: (parsed.quota as AiQuotaStatus | null | undefined) ?? null,
             });
         } else if (eventName === "error") {
+            if (parsed.quota && typeof parsed.quota === "object") {
+                callbacks.onQuota?.(parsed.quota as AiQuotaStatus);
+            }
             const msg = typeof parsed.message === "string" ? parsed.message : "Terjadi kesalahan pada server.";
             throw new Error(msg);
         }
@@ -255,6 +341,11 @@ export async function streamChat(
     if (!receivedDone && !signal?.aborted) {
         throw new Error("Koneksi streaming terputus sebelum selesai.");
     }
+}
+
+export async function getAgentQuota(): Promise<AiQuotaStatus> {
+    const { data } = await api.get<{ quota: AiQuotaStatus }>("/v1/agent/quota");
+    return data.quota;
 }
 
 export async function getChatHistory(sessionId: string): Promise<AgentHistoryResponse> {
