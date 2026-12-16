@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use MongoDB\BSON\ObjectId;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class AgentController extends Controller
@@ -77,14 +78,11 @@ class AgentController extends Controller
       ];
 
       $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages);
-      $today = now()->toDateString();
+      $today = Carbon::now(config('app.timezone', 'Asia/Makassar'))->toDateString();
 
       array_unshift($deepSeekMessages, [
         'role' => 'system',
-        'content' => "Kamu adalah asisten AI analitik penjualan untuk pemilik usaha (owner). " .
-          "Tanggal hari ini adalah {$today}. " .
-          "Jawab pertanyaan seputar omzet, transaksi, produk terlaris, margin produk, kategori, tren, jam sibuk, perbandingan periode, dan anomali penjualan dalam Bahasa Indonesia yang jelas dan ringkas. " .
-          "Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan mengarang angka.",
+        'content' => $this->buildSystemPrompt($today),
       ]);
 
       $response = $this->deepSeekService->chat(
@@ -94,6 +92,7 @@ class AgentController extends Controller
       $toolCall = $this->extractToolCall($response);
 
       $executedPayload = null;
+      $reportPayload = null;
       $finalReplyText = '';
 
       if (is_array($toolCall)) {
@@ -102,6 +101,7 @@ class AgentController extends Controller
         $args = json_decode((string) ($function['arguments'] ?? '{}'), true);
         $args = is_array($args) ? $args : [];
         $toolResult = $this->executeAnalyticsFunction($functionName, $args);
+        $reportPayload = $this->resolveStructuredReport($functionName, $args, $toolResult);
 
         $executedPayload = [
           'name' => $functionName,
@@ -120,10 +120,16 @@ class AgentController extends Controller
           'tool_call_id' => (string) ($toolCall['id'] ?? ''),
           'content' => json_encode($toolResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
         ];
+        if ($reportPayload !== null) {
+          $followUpMessages[] = [
+            'role' => 'system',
+            'content' => $this->buildReportNarrativeInstruction(),
+          ];
+        }
 
         $secondResponse = $this->deepSeekService->chat(
           $followUpMessages,
-          $this->buildAnalyticsTools()
+          []
         );
         $extractedSecondText = trim((string) ($secondResponse['content'] ?? ''));
         $finalReplyText = $extractedSecondText !== ''
@@ -134,6 +140,7 @@ class AgentController extends Controller
           '_id' => (string) new ObjectId(),
           'sender' => 'agent',
           'text' => $finalReplyText,
+          'report' => $reportPayload,
           'function_call' => [
             'id' => $toolCall['id'] ?? null,
             'name' => $functionName,
@@ -153,6 +160,7 @@ class AgentController extends Controller
           '_id' => (string) new ObjectId(),
           'sender' => 'agent',
           'text' => $finalReplyText,
+          'report' => null,
           'function_call' => null,
           'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
         ];
@@ -170,6 +178,7 @@ class AgentController extends Controller
         'reply' => $finalReplyText,
         'session_id' => $sessionId,
         'title' => $conversation->title,
+        'report' => $reportPayload,
         'function_call_executed' => $executedPayload,
       ], 200);
     } catch (Throwable $e) {
@@ -183,6 +192,209 @@ class AgentController extends Controller
         'message' => 'Terjadi kesalahan internal pada server',
       ], 500);
     }
+  }
+
+  /**
+   * POST /api/v1/agent/chat/stream
+   * Streaming SSE: indikator proses, payload laporan tervalidasi, dan delta teks narasi AI.
+   */
+  public function chatStream(Request $request): JsonResponse|StreamedResponse
+  {
+    $user = $request->attributes->get('jwt_user') ?? $request->user();
+
+    if ($forbidden = $this->ensureOwnerRole($user)) {
+      return $forbidden;
+    }
+
+    $validator = Validator::make($request->all(), [
+      'message' => ['required', 'string', 'min:1'],
+      'session_id' => ['nullable', 'string', 'max:100'],
+    ], [
+      'message.required' => 'message wajib diisi',
+      'message.string' => 'message harus berupa teks',
+      'session_id.string' => 'session_id harus berupa string',
+      'session_id.max' => 'session_id maksimal 100 karakter',
+    ]);
+
+    if ($validator->fails()) {
+      return $this->validationErrorResponse($validator);
+    }
+
+    $userId = (string) ($user['id'] ?? $user['_id'] ?? $user->id ?? '');
+    $messageText = trim((string) $request->input('message'));
+    $sessionId = $request->filled('session_id')
+      ? (string) $request->input('session_id')
+      : 'sess-' . Str::lower(Str::random(12));
+
+    return new StreamedResponse(function () use ($userId, $messageText, $sessionId): void {
+      $emit = static function (string $event, array $data): void {
+        echo "event: {$event}\n";
+        echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
+        if (ob_get_level() > 0) {
+          @ob_flush();
+        }
+        @flush();
+      };
+
+      try {
+        $emit('status', ['message' => 'Memahami pertanyaan...']);
+
+        $conversation = AgentConversation::firstOrCreate(
+          [
+            'session_id' => $sessionId,
+            'user_id' => $userId,
+          ],
+          [
+            'messages' => [],
+          ]
+        );
+
+        $existingMessages = is_array($conversation->messages) ? $conversation->messages : [];
+
+        $existingMessages[] = [
+          '_id' => (string) new ObjectId(),
+          'sender' => 'user',
+          'text' => $messageText,
+          'function_call' => null,
+          'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+        ];
+
+        $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages);
+        $today = Carbon::now(config('app.timezone', 'Asia/Makassar'))->toDateString();
+
+        array_unshift($deepSeekMessages, [
+          'role' => 'system',
+          'content' => $this->buildSystemPrompt($today),
+        ]);
+
+        $streamedPass1 = '';
+        $response = $this->deepSeekService->streamChat(
+          $deepSeekMessages,
+          $this->buildAnalyticsTools(),
+          function (string $chunk) use ($emit, &$streamedPass1): void {
+            $streamedPass1 .= $chunk;
+            $emit('delta', ['text' => $chunk]);
+          }
+        );
+
+        $toolCall = $this->extractToolCall($response);
+        $reportPayload = null;
+        $finalReplyText = '';
+
+        if (is_array($toolCall)) {
+          $function = is_array($toolCall['function'] ?? null) ? $toolCall['function'] : [];
+          $functionName = (string) ($function['name'] ?? '');
+          $args = json_decode((string) ($function['arguments'] ?? '{}'), true);
+          $args = is_array($args) ? $args : [];
+
+          $statusLabel = in_array($functionName, ['get_sales_report', 'get_sales_summary', 'get_best_selling_products'], true)
+            ? 'Mengambil data penjualan...'
+            : 'Menganalisis data transaksi...';
+          $emit('status', ['message' => $statusLabel]);
+
+          $toolResult = $this->executeAnalyticsFunction($functionName, $args);
+          $reportPayload = $this->resolveStructuredReport($functionName, $args, $toolResult);
+
+          if ($reportPayload !== null) {
+            $emit('report', ['report' => $reportPayload]);
+          }
+
+          $emit('status', ['message' => 'Menyusun ringkasan...']);
+
+          $followUpMessages = $deepSeekMessages;
+          $followUpMessages[] = [
+            'role' => 'assistant',
+            'content' => $response['content'] ?? null,
+            'tool_calls' => [$toolCall],
+          ];
+          $followUpMessages[] = [
+            'role' => 'tool',
+            'tool_call_id' => (string) ($toolCall['id'] ?? ''),
+            'content' => json_encode($toolResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+          ];
+          if ($reportPayload !== null) {
+            $followUpMessages[] = [
+              'role' => 'system',
+              'content' => $this->buildReportNarrativeInstruction(),
+            ];
+          }
+
+          $streamedPass2 = '';
+          $this->deepSeekService->streamChat(
+            $followUpMessages,
+            [],
+            function (string $chunk) use ($emit, &$streamedPass2): void {
+              $streamedPass2 .= $chunk;
+              $emit('delta', ['text' => $chunk]);
+            }
+          );
+
+          $finalReplyText = trim($streamedPass2);
+          if ($finalReplyText === '') {
+            $finalReplyText = $this->formatFallbackSummary($functionName, $toolResult);
+            $emit('delta', ['text' => $finalReplyText]);
+          }
+
+          $existingMessages[] = [
+            '_id' => (string) new ObjectId(),
+            'sender' => 'agent',
+            'text' => $finalReplyText,
+            'report' => $reportPayload,
+            'function_call' => [
+              'id' => $toolCall['id'] ?? null,
+              'name' => $functionName,
+              'arguments' => $args,
+              'result' => $toolResult,
+            ],
+            'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+          ];
+        } else {
+          $finalReplyText = trim($streamedPass1 !== '' ? $streamedPass1 : (string) ($response['content'] ?? ''));
+
+          if ($finalReplyText === '') {
+            $finalReplyText = 'Maaf, saya belum dapat menghasilkan jawaban untuk pertanyaan tersebut.';
+            $emit('delta', ['text' => $finalReplyText]);
+          }
+
+          $existingMessages[] = [
+            '_id' => (string) new ObjectId(),
+            'sender' => 'agent',
+            'text' => $finalReplyText,
+            'report' => null,
+            'function_call' => null,
+            'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+          ];
+        }
+
+        if (empty($conversation->title)) {
+          $conversation->title = $this->generateSessionTitle($messageText);
+        }
+
+        $conversation->messages = $existingMessages;
+        $conversation->last_message_at = now();
+        $conversation->save();
+
+        $emit('done', [
+          'session_id' => $sessionId,
+          'title' => $conversation->title,
+          'reply' => $finalReplyText,
+          'report' => $reportPayload,
+        ]);
+      } catch (Throwable $e) {
+        Log::error('Agent chat stream error', [
+          'message' => $e->getMessage(),
+        ]);
+
+        $emit('error', [
+          'message' => $e->getMessage() !== '' ? $e->getMessage() : 'Terjadi kesalahan internal pada server',
+        ]);
+      }
+    }, 200, [
+      'Content-Type' => 'text/event-stream; charset=utf-8',
+      'Cache-Control' => 'no-cache, no-store, must-revalidate',
+      'Connection' => 'keep-alive',
+      'X-Accel-Buffering' => 'no',
+    ]);
   }
 
   /**
@@ -231,6 +443,7 @@ class AgentController extends Controller
             '_id' => (string) ($msg['_id'] ?? new ObjectId()),
             'sender' => $msg['sender'] ?? 'user',
             'text' => $msg['text'] ?? '',
+            'report' => is_array($msg['report'] ?? null) ? $msg['report'] : null,
             'function_call' => is_array($fc)
               ? [
                 'name' => $fc['name'] ?? null,
@@ -531,6 +744,20 @@ class AgentController extends Controller
 
     $definitions = [
       [
+        'name' => 'get_sales_report',
+        'description' => 'Mengambil laporan penjualan terstruktur lengkap (omzet, total item terjual, jumlah transaksi, produk terlaris, perbandingan periode sebelumnya bila tersedia, top 5 produk, dan tabel produk) pada rentang tanggal. Gunakan tool ini untuk pertanyaan laporan atau ringkasan penjualan.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties + [
+            'limit' => [
+              'type' => 'integer',
+              'description' => 'Batas jumlah produk di tabel (default 50)',
+            ],
+          ],
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
         'name' => 'get_sales_summary',
         'description' => 'Mengambil ringkasan total omzet dan jumlah transaksi pada rentang tanggal.',
         'parameters' => [
@@ -670,6 +897,11 @@ class AgentController extends Controller
     $endDate = $this->normalizeDate($args['end_date'] ?? null, $defaultEnd);
 
     return match ($name) {
+      'get_sales_report' => $this->analyticsService->getSalesReportData(
+        $startDate,
+        $endDate,
+        max(1, min(100, (int) ($args['limit'] ?? 50)))
+      ),
       'get_sales_summary' => $this->analyticsService->getSalesSummary($startDate, $endDate),
       'get_best_selling_products' => $this->analyticsService->getBestSellingProducts(
         $startDate,
@@ -722,6 +954,54 @@ class AgentController extends Controller
     }
   }
 
+  private function buildSystemPrompt(string $today): string
+  {
+    return "Kamu adalah Iris, asisten AI analitik penjualan untuk pemilik usaha kafe (owner). " .
+      "Tanggal hari ini adalah {$today} (zona waktu WITA). " .
+      "Jawab pertanyaan dalam Bahasa Indonesia yang jelas, ramah, akurat, dan ringkas. " .
+      "Aturan penting:\n" .
+      "1. Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan pernah mengarang angka.\n" .
+      "2. Untuk pertanyaan laporan/ringkasan penjualan (seperti penjualan hari ini, kemarin, minggu ini, bulan ini, atau omzet & produk terlaris suatu periode), utamakan tool get_sales_report.\n" .
+      "3. Untuk pertanyaan spesifik (jam tersibuk, produk margin rendah/kurang laku, perbandingan dua periode, tren, atau anomali), gunakan tool spesifik yang sesuai.\n" .
+      "4. Untuk pertanyaan umum/percakapan biasa yang tidak meminta laporan penjualan, jawab langsung sebagai teks Markdown yang rapi tanpa memaksakan format laporan.";
+  }
+
+  private function buildReportNarrativeInstruction(): string
+  {
+    return "Data angka KPI, perbandingan, grafik top 5, dan tabel produk SUDAH ditampilkan secara visual dari JSON backend yang tervalidasi. " .
+      "JANGAN mengulang tabel Markdown atau menulis ulang seluruh daftar angka, dan JANGAN mengarang angka di luar data tool.\n" .
+      "Tulis hanya narasi dengan persis 3 bagian Markdown berikut:\n" .
+      "### Kesimpulan\n" .
+      "(1-2 kalimat ringkasan performa utama; gunakan angka yang persis ada pada data tool bila menyebut angka)\n\n" .
+      "### Insight\n" .
+      "- (maksimal 3 poin insight singkat dan relevan)\n\n" .
+      "### Saran Tindakan\n" .
+      "- (1-2 poin tindakan konkret untuk pemilik kafe)\n\n" .
+      "Jika is_empty bernilai true, sampaikan dengan jujur bahwa belum ada transaksi pada periode tersebut dan berikan 1-2 saran singkat.";
+  }
+
+  /**
+   * @param  array<string, mixed>  $args
+   * @param  array<string, mixed>  $toolResult
+   * @return array<string, mixed>|null
+   */
+  private function resolveStructuredReport(string $functionName, array $args, array $toolResult): ?array
+  {
+    if ($functionName === 'get_sales_report' && ($toolResult['type'] ?? null) === 'sales_report') {
+      return $toolResult;
+    }
+
+    if (in_array($functionName, ['get_sales_summary', 'get_best_selling_products'], true)) {
+      $defaultDate = Carbon::now(config('app.timezone', 'Asia/Makassar'))->toDateString();
+      $startDate = $this->normalizeDate($args['start_date'] ?? null, $defaultDate);
+      $endDate = $this->normalizeDate($args['end_date'] ?? null, $defaultDate);
+
+      return $this->analyticsService->getSalesReportData($startDate, $endDate);
+    }
+
+    return null;
+  }
+
   /**
    * Fallback ringkasan jika respons kedua DeepSeek kosong.
    *
@@ -729,6 +1009,19 @@ class AgentController extends Controller
    */
   private function formatFallbackSummary(string $functionName, array $data): string
   {
+    if ($functionName === 'get_sales_report') {
+      $kpi = is_array($data['kpi'] ?? null) ? $data['kpi'] : [];
+      $omzet = number_format((float) ($kpi['total_omzet'] ?? 0), 0, ',', '.');
+      $trx = (int) ($kpi['total_transactions'] ?? 0);
+      $qty = (int) ($kpi['total_qty'] ?? 0);
+
+      if ($trx === 0) {
+        return "### Kesimpulan\nBelum ada transaksi penjualan yang tercatat pada periode ini.";
+      }
+
+      return "### Kesimpulan\nTercatat {$trx} transaksi dengan {$qty} item terjual dan total omzet Rp{$omzet}.";
+    }
+
     if ($functionName === 'get_sales_summary') {
       $omzet = number_format((float) ($data['total_omzet'] ?? 0), 0, ',', '.');
       $trx = (int) ($data['total_transactions'] ?? 0);

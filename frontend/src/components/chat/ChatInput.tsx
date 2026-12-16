@@ -1,43 +1,96 @@
-import type { FormEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { Icon } from "@iconify/react";
+import { Button } from "../ui/button";
 
 type ChatInputProps = {
     value: string;
     onChange: (value: string) => void;
     onSubmit: () => void;
+    onStop?: () => void;
+    isStreaming?: boolean;
     disabled?: boolean;
+    placeholder?: string;
 };
 
-const ChatInput = ({ value, onChange, onSubmit, disabled = false }: ChatInputProps) => {
+const ChatInput = ({
+    value,
+    onChange,
+    onSubmit,
+    onStop,
+    isStreaming = false,
+    disabled = false,
+    placeholder = "Tanya omzet, produk terlaris, atau insight penjualan...",
+}: ChatInputProps) => {
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // Auto-resize tinggi textarea sesuai konten (maks 160px)
+    useEffect(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    }, [value]);
+
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
+        if (isStreaming || disabled || value.trim() === "") return;
         onSubmit();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (!isStreaming && !disabled && value.trim() !== "") {
+                onSubmit();
+            }
+        }
     };
 
     return (
         <form
             onSubmit={handleSubmit}
-            className="flex w-full min-w-0 max-w-4xl items-center gap-3 rounded-full border border-gray-200 bg-white px-4 py-2.5 sm:px-5 sm:py-3"
+            className="w-full max-w-3xl"
         >
-            <input
-                type="text"
-                aria-label="Pesan untuk Iris"
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                placeholder="Tanya apa saja terkait bisnismu.."
-                className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-gray-500"
-            />
+            <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white px-3.5 py-2 shadow-xs transition-colors focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
+                <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    aria-label="Pesan untuk Iris"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={placeholder}
+                    className="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed text-gray-900 outline-none placeholder:text-gray-400 sm:text-[15px]"
+                />
 
-            <button
-                type="submit"
-                aria-label="Kirim pesan"
-                disabled={disabled || value.trim() === ""}
-                className="flex size-11 shrink-0 cursor-pointer items-center justify-center text-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
-                    <path d="m21.854 2.147-10.94 10.939" />
-                </svg>
-            </button>
+                {isStreaming ? (
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        onClick={onStop}
+                        aria-label="Hentikan jawaban"
+                        title="Hentikan jawaban"
+                        className="size-10 shrink-0 rounded-xl bg-gray-900 text-white hover:bg-gray-800"
+                    >
+                        <Icon icon="lucide:square" width={16} height={16} />
+                    </Button>
+                ) : (
+                    <Button
+                        type="submit"
+                        size="icon"
+                        aria-label="Kirim pesan"
+                        title="Kirim pesan"
+                        disabled={disabled || value.trim() === ""}
+                        className="size-10 shrink-0 rounded-xl"
+                    >
+                        <Icon icon="lucide:arrow-up" width={18} height={18} />
+                    </Button>
+                )}
+            </div>
+            <p className="mt-1.5 hidden text-center text-[11px] text-gray-400 sm:block">
+                Enter untuk kirim • Shift+Enter untuk baris baru
+            </p>
         </form>
     );
 };

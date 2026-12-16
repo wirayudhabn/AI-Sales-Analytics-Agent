@@ -562,4 +562,187 @@ class AnalyticsService
       'data' => $data,
     ];
   }
+
+  /**
+   * 9. Laporan penjualan terstruktur & tervalidasi untuk AI Agent (KPI, perbandingan opsional, top 5, tabel lengkap)
+   */
+  public function getSalesReportData(string $startDate, string $endDate, int $productLimit = 50): array
+  {
+    $timezone = config('app.timezone', 'Asia/Makassar');
+    $nowLocal = Carbon::now($timezone);
+    $startCarbon = Carbon::createFromFormat('Y-m-d', $startDate, $timezone)->startOfDay();
+    $endCarbon = Carbon::createFromFormat('Y-m-d', $endDate, $timezone)->endOfDay();
+
+    if ($endCarbon->lt($startCarbon)) {
+      [$startCarbon, $endCarbon] = [$endCarbon->copy()->startOfDay(), $startCarbon->copy()->endOfDay()];
+      $startDate = $startCarbon->toDateString();
+      $endDate = $endCarbon->toDateString();
+    }
+
+    $metrics = $this->getPeriodMetrics($startDate, $endDate);
+    $totalOmzet = $metrics['total_omzet'];
+    $totalTransactions = $metrics['total_transactions'];
+    $totalQty = $metrics['total_qty'];
+
+    // Ambil seluruh produk terjual pada rentang tanggal untuk peringkat & tabel akurat
+    [$startUtc, $endUtc] = $this->dateRangeToUtc($startDate, $endDate);
+    $productCodes = $this->getProductCodeMap();
+
+    $cursor = Order::raw(function ($collection) use ($startUtc, $endUtc) {
+      return $collection->aggregate([
+        [
+          '$match' => [
+            'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+          ],
+        ],
+        ['$unwind' => '$items'],
+        [
+          '$group' => [
+            '_id' => '$items.product_id',
+            'product_name' => ['$first' => '$items.product_name'],
+            'category' => ['$first' => '$items.category'],
+            'total_qty' => ['$sum' => '$items.qty'],
+            'total_revenue' => [
+              '$sum' => ['$multiply' => ['$items.qty', '$items.price_at_sale']],
+            ],
+          ],
+        ],
+        ['$sort' => ['total_qty' => -1, 'total_revenue' => -1, 'product_name' => 1]],
+      ]);
+    });
+
+    $allProducts = [];
+    $rank = 1;
+    foreach ($cursor as $row) {
+      $pid = (string) $row->_id;
+      $qty = (int) $row->total_qty;
+      $revenue = (int) round((float) $row->total_revenue);
+      $share = $totalOmzet > 0 ? round(($revenue / $totalOmzet) * 100, 1) : 0.0;
+
+      $allProducts[] = [
+        'rank' => $rank++,
+        'product_id' => $pid,
+        'product_code' => $productCodes[$pid] ?? null,
+        'product_name' => (string) ($row->product_name ?? 'Produk'),
+        'category' => (string) ($row->category ?? '-'),
+        'total_qty' => $qty,
+        'total_revenue' => $revenue,
+        'revenue_share_percentage' => $share,
+      ];
+    }
+
+    $totalDistinctProducts = count($allProducts);
+    $tableRows = array_slice($allProducts, 0, max(1, $productLimit));
+    $topProducts = array_slice($allProducts, 0, 5);
+
+    $listedRevenueSum = array_sum(array_column($tableRows, 'total_revenue'));
+    $listedQtySum = array_sum(array_column($tableRows, 'total_qty'));
+
+    // Cek periode pembanding (panjang hari sama tepat sebelum startDate)
+    $dayCount = (int) $startCarbon->diffInDays($endCarbon) + 1;
+    $prevEnd = $startCarbon->copy()->subDay();
+    $prevStart = $prevEnd->copy()->subDays($dayCount - 1);
+    $prevMetrics = $this->getPeriodMetrics($prevStart->toDateString(), $prevEnd->toDateString());
+
+    $hasComparisonData = $prevMetrics['total_transactions'] > 0
+      || $prevMetrics['total_omzet'] > 0
+      || $prevMetrics['total_qty'] > 0;
+
+    $comparison = null;
+    if ($hasComparisonData) {
+      $comparisonLabel = ($startDate === $endDate && $startDate === $nowLocal->toDateString())
+        ? 'kemarin'
+        : $this->formatIndonesianPeriodLabel($prevStart, $prevEnd, $nowLocal);
+
+      $comparison = [
+        'label' => $comparisonLabel,
+        'start_date' => $prevStart->toDateString(),
+        'end_date' => $prevEnd->toDateString(),
+        'previous_omzet' => $prevMetrics['total_omzet'],
+        'previous_qty' => $prevMetrics['total_qty'],
+        'previous_transactions' => $prevMetrics['total_transactions'],
+        'omzet_percentage' => $this->calcPercentageChange($prevMetrics['total_omzet'], $totalOmzet),
+        'qty_percentage' => $this->calcPercentageChange($prevMetrics['total_qty'], $totalQty),
+        'transactions_percentage' => $this->calcPercentageChange($prevMetrics['total_transactions'], $totalTransactions),
+      ];
+    }
+
+    $topProduct = $allProducts[0] ?? null;
+    $isToday = $startDate === $endDate && $startDate === $nowLocal->toDateString();
+    $isYesterday = $startDate === $endDate && $startDate === $nowLocal->copy()->subDay()->toDateString();
+
+    if ($isToday) {
+      $title = 'Penjualan hari ini, ' . $startCarbon->copy()->locale('id')->translatedFormat('d M Y');
+    } elseif ($isYesterday) {
+      $title = 'Penjualan kemarin, ' . $startCarbon->copy()->locale('id')->translatedFormat('d M Y');
+    } elseif ($startDate === $endDate) {
+      $title = 'Penjualan ' . $startCarbon->copy()->locale('id')->translatedFormat('d M Y');
+    } else {
+      $title = 'Penjualan ' . $startCarbon->copy()->locale('id')->translatedFormat('d M Y')
+        . ' - ' . $endCarbon->copy()->locale('id')->translatedFormat('d M Y');
+    }
+
+    $tableScopeLabel = $totalDistinctProducts === 0
+      ? 'Belum ada produk terjual pada periode ini'
+      : ($totalDistinctProducts > count($tableRows)
+        ? 'Total ' . count($tableRows) . ' produk teratas dari ' . $totalDistinctProducts . ' produk terjual'
+        : 'Seluruh ' . $totalDistinctProducts . ' produk terjual pada periode ini');
+
+    return [
+      'type' => 'sales_report',
+      'title' => $title,
+      'period' => [
+        'start_date' => $startDate,
+        'end_date' => $endDate,
+        'label' => $this->formatIndonesianPeriodLabel($startCarbon, $endCarbon, $nowLocal),
+      ],
+      'fetched_at' => $nowLocal->toIso8601String(),
+      'fetched_at_label' => $nowLocal->format('H:i') . ' WITA',
+      'is_empty' => $totalTransactions === 0 && $totalDistinctProducts === 0,
+      'kpi' => [
+        'total_omzet' => $totalOmzet,
+        'total_qty' => $totalQty,
+        'total_transactions' => $totalTransactions,
+        'top_product' => $topProduct ? [
+          'product_name' => $topProduct['product_name'],
+          'category' => $topProduct['category'],
+          'total_qty' => $topProduct['total_qty'],
+          'total_revenue' => $topProduct['total_revenue'],
+        ] : null,
+      ],
+      'comparison' => $comparison,
+      'top_products' => $topProducts,
+      'table_rows' => $tableRows,
+      'table_summary' => [
+        'scope_label' => $tableScopeLabel,
+        'listed_count' => count($tableRows),
+        'total_distinct_products' => $totalDistinctProducts,
+        'listed_qty_sum' => $listedQtySum,
+        'listed_revenue_sum' => $listedRevenueSum,
+        'period_total_omzet' => $totalOmzet,
+        'period_total_qty' => $totalQty,
+      ],
+      'follow_up_prompts' => [
+        'Jam tersibuk',
+        'Bandingkan dengan kemarin',
+        'Produk kurang laku',
+      ],
+    ];
+  }
+
+  private function formatIndonesianPeriodLabel(Carbon $start, Carbon $end, Carbon $now): string
+  {
+    if ($start->isSameDay($end)) {
+      if ($start->isSameDay($now)) {
+        return 'Hari ini (' . $start->copy()->locale('id')->translatedFormat('d M Y') . ')';
+      }
+      if ($start->isSameDay($now->copy()->subDay())) {
+        return 'Kemarin (' . $start->copy()->locale('id')->translatedFormat('d M Y') . ')';
+      }
+      return $start->copy()->locale('id')->translatedFormat('d M Y');
+    }
+
+    return $start->copy()->locale('id')->translatedFormat('d M Y')
+      . ' – ' . $end->copy()->locale('id')->translatedFormat('d M Y');
+  }
 }

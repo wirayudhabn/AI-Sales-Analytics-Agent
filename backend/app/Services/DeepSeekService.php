@@ -65,6 +65,146 @@ class DeepSeekService
     return $choice['message'];
   }
 
+  /**
+   * @param  array<int, array<string, mixed>>  $messages
+   * @param  array<int, array<string, mixed>>  $tools
+   * @param  callable(string): void|null  $onDelta
+   * @return array<string, mixed>
+   */
+  public function streamChat(
+    array $messages,
+    array $tools = [],
+    ?callable $onDelta = null,
+    ?int $maxTokens = null
+  ): array {
+    $apiKey = (string) config('services.deepseek.api_key');
+
+    if ($apiKey === '') {
+      throw new RuntimeException('DEEPSEEK_API_KEY belum dikonfigurasi.');
+    }
+
+    $payload = [
+      'model' => (string) config('services.deepseek.model', 'deepseek-chat'),
+      'messages' => $messages,
+      'stream' => true,
+    ];
+
+    if ($tools !== []) {
+      $payload['tools'] = $tools;
+      $payload['tool_choice'] = 'auto';
+    }
+
+    if ($maxTokens !== null) {
+      $payload['max_tokens'] = $maxTokens;
+    }
+
+    try {
+      $response = $this->http()
+        ->withOptions(['stream' => true])
+        ->post((string) config('services.deepseek.base_url'), $payload);
+    } catch (Throwable $e) {
+      throw new RuntimeException('Tidak dapat terhubung ke DeepSeek.', 0, $e);
+    }
+
+    if (! $response->successful()) {
+      $error = $response->json('error.message');
+      $detail = is_string($error) && $error !== ''
+        ? ': ' . $error
+        : '';
+
+      throw new RuntimeException(
+        'Permintaan DeepSeek gagal dengan status ' . $response->status() . $detail . '.'
+      );
+    }
+
+    $body = $response->toPsrResponse()->getBody();
+    $buffer = '';
+    $content = '';
+    $toolCalls = [];
+
+    while (! $body->eof()) {
+      $chunk = $body->read(4096);
+      if ($chunk === '') {
+        continue;
+      }
+
+      $buffer .= $chunk;
+
+      while (($pos = strpos($buffer, "\n")) !== false) {
+        $line = trim(substr($buffer, 0, $pos));
+        $buffer = substr($buffer, $pos + 1);
+
+        if ($line === '' || ! str_starts_with($line, 'data:')) {
+          continue;
+        }
+
+        $dataStr = trim(substr($line, 5));
+        if ($dataStr === '[DONE]') {
+          break 2;
+        }
+
+        $decoded = json_decode($dataStr, true);
+        if (! is_array($decoded)) {
+          continue;
+        }
+
+        $delta = $decoded['choices'][0]['delta'] ?? null;
+        if (! is_array($delta)) {
+          continue;
+        }
+
+        if (isset($delta['content']) && is_string($delta['content']) && $delta['content'] !== '') {
+          $content .= $delta['content'];
+          if ($onDelta !== null) {
+            $onDelta($delta['content']);
+          }
+        }
+
+        if (isset($delta['tool_calls']) && is_array($delta['tool_calls'])) {
+          foreach ($delta['tool_calls'] as $tc) {
+            if (! is_array($tc)) {
+              continue;
+            }
+            $idx = (int) ($tc['index'] ?? 0);
+            if (! isset($toolCalls[$idx])) {
+              $toolCalls[$idx] = [
+                'id' => $tc['id'] ?? '',
+                'type' => $tc['type'] ?? 'function',
+                'function' => [
+                  'name' => '',
+                  'arguments' => '',
+                ],
+              ];
+            }
+            if (isset($tc['id']) && is_string($tc['id']) && $tc['id'] !== '') {
+              $toolCalls[$idx]['id'] = $tc['id'];
+            }
+            if (isset($tc['function']) && is_array($tc['function'])) {
+              if (isset($tc['function']['name']) && is_string($tc['function']['name'])) {
+                $toolCalls[$idx]['function']['name'] .= $tc['function']['name'];
+              }
+              if (isset($tc['function']['arguments']) && is_string($tc['function']['arguments'])) {
+                $toolCalls[$idx]['function']['arguments'] .= $tc['function']['arguments'];
+              }
+            }
+          }
+        }
+      }
+    }
+
+    $result = [
+      'role' => 'assistant',
+      'content' => $content !== '' ? $content : null,
+    ];
+
+    if ($toolCalls !== []) {
+      ksort($toolCalls);
+      $result['tool_calls'] = array_values($toolCalls);
+    }
+
+    return $result;
+  }
+
   private function http(): PendingRequest
   {
     return Http::acceptJson()
