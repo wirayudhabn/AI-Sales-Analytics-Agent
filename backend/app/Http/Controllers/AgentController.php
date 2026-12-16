@@ -4,18 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AgentConversation;
 use App\Services\AnalyticsService;
+use App\Services\DeepSeekService;
 use Carbon\Carbon;
-use Gemini\Data\Content;
-use Gemini\Data\FunctionCall;
-use Gemini\Data\FunctionDeclaration;
-use Gemini\Data\FunctionResponse;
-use Gemini\Data\GenerationConfig;
-use Gemini\Data\Part;
-use Gemini\Data\Schema;
-use Gemini\Data\Tool;
-use Gemini\Enums\DataType;
-use Gemini\Enums\Role;
-use Gemini\Laravel\Facades\Gemini;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -26,12 +16,12 @@ use Throwable;
 
 class AgentController extends Controller
 {
-  private const MODEL_NAME = 'gemini-2.5-flash';
   private const CATEGORIES = ['Kopi', 'Minuman', 'Makanan', 'Snack', 'Dessert'];
   private const INTERVALS = ['daily', 'weekly', 'monthly'];
 
   public function __construct(
-    private readonly AnalyticsService $analyticsService
+    private readonly AnalyticsService $analyticsService,
+    private readonly DeepSeekService $deepSeekService
   ) {}
 
   /**
@@ -86,78 +76,74 @@ class AgentController extends Controller
         'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
       ];
 
-      $geminiHistory = $this->buildGeminiContents($existingMessages);
+      $deepSeekMessages = $this->buildDeepSeekMessages($existingMessages);
       $today = now()->toDateString();
 
-      $model = Gemini::generativeModel(model: self::MODEL_NAME)
-        ->withTool($this->buildAnalyticsTool())
-        ->withSystemInstruction(
-          Content::parse(
-            "Kamu adalah asisten AI analitik penjualan untuk pemilik usaha (owner). " .
-              "Tanggal hari ini adalah {$today}. " .
-              "Jawab pertanyaan seputar omzet, transaksi, produk terlaris, margin produk, kategori, tren, jam sibuk, perbandingan periode, dan anomali penjualan dalam Bahasa Indonesia yang jelas dan ringkas. " .
-              "Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan mengarang angka."
-          )
-        );
+      array_unshift($deepSeekMessages, [
+        'role' => 'system',
+        'content' => "Kamu adalah asisten AI analitik penjualan untuk pemilik usaha (owner). " .
+          "Tanggal hari ini adalah {$today}. " .
+          "Jawab pertanyaan seputar omzet, transaksi, produk terlaris, margin produk, kategori, tren, jam sibuk, perbandingan periode, dan anomali penjualan dalam Bahasa Indonesia yang jelas dan ringkas. " .
+          "Selalu gunakan function tool yang tersedia bila membutuhkan data penjualan aktual; jangan mengarang angka.",
+      ]);
 
-      $response = $model->generateContent(...$geminiHistory);
-
-      // Ambil FunctionCall beserta objek Content asli agar thoughtSignature tetap terjaga
-      [$functionCall, $modelContent, $thoughtSignature] = $this->extractFunctionCallWithContent($response);
+      $response = $this->deepSeekService->chat(
+        $deepSeekMessages,
+        $this->buildAnalyticsTools()
+      );
+      $toolCall = $this->extractToolCall($response);
 
       $executedPayload = null;
       $finalReplyText = '';
 
-      if ($functionCall instanceof FunctionCall && $modelContent instanceof Content) {
-        $args = is_array($functionCall->args) ? $functionCall->args : [];
-        $toolResult = $this->executeAnalyticsFunction($functionCall->name, $args);
+      if (is_array($toolCall)) {
+        $function = is_array($toolCall['function'] ?? null) ? $toolCall['function'] : [];
+        $functionName = (string) ($function['name'] ?? '');
+        $args = json_decode((string) ($function['arguments'] ?? '{}'), true);
+        $args = is_array($args) ? $args : [];
+        $toolResult = $this->executeAnalyticsFunction($functionName, $args);
 
         $executedPayload = [
-          'name' => $functionCall->name,
+          'name' => $functionName,
           'arguments' => $args,
           'result' => $toolResult,
         ];
 
-        $followUpContents = $this->buildGeminiContents($existingMessages);
+        $followUpMessages = $deepSeekMessages;
+        $followUpMessages[] = [
+          'role' => 'assistant',
+          'content' => $response['content'] ?? null,
+          'tool_calls' => [$toolCall],
+        ];
+        $followUpMessages[] = [
+          'role' => 'tool',
+          'tool_call_id' => (string) ($toolCall['id'] ?? ''),
+          'content' => json_encode($toolResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        ];
 
-        // Gunakan Content asli dari respons Gemini (mempertahankan thoughtSignature)
-        $followUpContents[] = $modelContent;
-
-        // Kirim hasil eksekusi function beserta ID FunctionCall
-        $followUpContents[] = new Content(
-          parts: [
-            new Part(
-              functionResponse: new FunctionResponse(
-                name: $functionCall->name,
-                response: $toolResult,
-                id: $functionCall->id ?? null,
-              )
-            ),
-          ],
-          role: Role::USER,
+        $secondResponse = $this->deepSeekService->chat(
+          $followUpMessages,
+          $this->buildAnalyticsTools()
         );
-
-        $secondResponse = $model->generateContent(...$followUpContents);
-        $extractedSecondText = $this->extractText($secondResponse);
+        $extractedSecondText = trim((string) ($secondResponse['content'] ?? ''));
         $finalReplyText = $extractedSecondText !== ''
           ? $extractedSecondText
-          : $this->formatFallbackSummary($functionCall->name, $toolResult);
+          : $this->formatFallbackSummary($functionName, $toolResult);
 
         $existingMessages[] = [
           '_id' => (string) new ObjectId(),
           'sender' => 'agent',
           'text' => $finalReplyText,
           'function_call' => [
-            'id' => $functionCall->id ?? null,
-            'name' => $functionCall->name,
+            'id' => $toolCall['id'] ?? null,
+            'name' => $functionName,
             'arguments' => $args,
             'result' => $toolResult,
-            'thought_signature' => $thoughtSignature,
           ],
           'timestamp' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
         ];
       } else {
-        $finalReplyText = $this->extractText($response);
+        $finalReplyText = trim((string) ($response['content'] ?? ''));
 
         if ($finalReplyText === '') {
           $finalReplyText = 'Maaf, saya belum dapat menghasilkan jawaban untuk pertanyaan tersebut.';
@@ -467,82 +453,32 @@ class AgentController extends Controller
   }
 
   /**
-   * Susun riwayat percakapan menjadi objek Content untuk Gemini,
-   * termasuk merekonstruksi riwayat FunctionCall & FunctionResponse jika tersimpan.
-   *
    * @param  array<int, array<string, mixed>>  $messages
-   * @return array<int, Content>
+   * @return array<int, array{role: string, content: string}>
    */
-  private function buildGeminiContents(array $messages): array
+  private function buildDeepSeekMessages(array $messages): array
   {
-    // Sliding window maksimal 25 pesan terakhir agar hemat token
     $windowed = count($messages) > 25 ? array_slice($messages, -25) : $messages;
 
-    // Pastikan window selalu dimulai dari pesan 'user' agar pasangan FunctionCall & FunctionResponse tidak terpotong
     while (! empty($windowed) && ($windowed[0]['sender'] ?? 'user') !== 'user') {
       array_shift($windowed);
     }
 
-    $contents = [];
+    $deepSeekMessages = [];
 
     foreach ($windowed as $msg) {
       $sender = $msg['sender'] ?? 'user';
       $text = (string) ($msg['text'] ?? '');
-      $fc = $msg['function_call'] ?? null;
-
-      if ($sender === 'user') {
-        if ($text !== '') {
-          $contents[] = new Content(
-            parts: [new Part(text: $text)],
-            role: Role::USER,
-          );
-        }
-        continue;
-      }
-
-      // Jika pesan agent sebelumnya melibatkan Function Calling dan memiliki result tersimpan,
-      // rekonstruksi urutan: Model(FunctionCall) -> User(FunctionResponse) -> Model(Text)
-      if (is_array($fc) && ! empty($fc['name']) && array_key_exists('result', $fc)) {
-        $callPartArgs = [
-          'functionCall' => new FunctionCall(
-            name: (string) $fc['name'],
-            args: is_array($fc['arguments'] ?? null) ? $fc['arguments'] : [],
-            id: $fc['id'] ?? null,
-          ),
-        ];
-
-        if (! empty($fc['thought_signature'])) {
-          $callPartArgs['thoughtSignature'] = $fc['thought_signature'];
-        }
-
-        $contents[] = new Content(
-          parts: [new Part(...$callPartArgs)],
-          role: Role::MODEL,
-        );
-
-        $contents[] = new Content(
-          parts: [
-            new Part(
-              functionResponse: new FunctionResponse(
-                name: (string) $fc['name'],
-                response: is_array($fc['result']) ? $fc['result'] : ['result' => $fc['result']],
-                id: $fc['id'] ?? null,
-              )
-            ),
-          ],
-          role: Role::USER,
-        );
-      }
 
       if ($text !== '') {
-        $contents[] = new Content(
-          parts: [new Part(text: $text)],
-          role: Role::MODEL,
-        );
+        $deepSeekMessages[] = [
+          'role' => $sender === 'user' ? 'user' : 'assistant',
+          'content' => $text,
+        ];
       }
     }
 
-    return $contents;
+    return $deepSeekMessages;
   }
 
   /**
@@ -553,15 +489,16 @@ class AgentController extends Controller
     $fallback = Str::limit(trim($messageText), 40, '');
 
     try {
-      $response = Gemini::generativeModel(self::MODEL_NAME)
-        ->withGenerationConfig(new GenerationConfig(maxOutputTokens: 30))
-        ->generateContent(
-          "Buat judul singkat maksimal 4-6 kata dalam Bahasa Indonesia untuk percakapan yang dimulai dengan pesan berikut. "
-          . "Balas hanya dengan judulnya saja tanpa tanda kutip atau tanda baca di akhir:\n\n"
-          . $messageText
-        );
+      $response = $this->deepSeekService->chat([
+        [
+          'role' => 'user',
+          'content' => "Buat judul singkat maksimal 4-6 kata dalam Bahasa Indonesia untuk percakapan yang dimulai dengan pesan berikut. "
+            . "Balas hanya dengan judulnya saja tanpa tanda kutip atau tanda baca di akhir:\n\n"
+            . $messageText,
+        ],
+      ], [], 30);
 
-      $generated = trim($this->extractText($response));
+      $generated = trim((string) ($response['content'] ?? ''));
       $generated = trim($generated, "\"'`.");
 
       if ($generated !== '') {
@@ -577,173 +514,149 @@ class AgentController extends Controller
   }
 
   /**
-   * Ambil FunctionCall, objek Content asli dari Gemini, serta thoughtSignature-nya.
-   *
-   * @return array{0: ?FunctionCall, 1: ?Content, 2: ?string}
+   * @return array<int, array<string, mixed>>
    */
-  private function extractFunctionCallWithContent($response): array
-  {
-    foreach ($response->candidates ?? [] as $candidate) {
-      foreach ($candidate->content->parts ?? [] as $part) {
-        if (($part->functionCall ?? null) instanceof FunctionCall) {
-          $thoughtSignature = $part->thoughtSignature ?? null;
-
-          return [
-            $part->functionCall,
-            $candidate->content,
-            is_string($thoughtSignature) ? $thoughtSignature : null,
-          ];
-        }
-      }
-    }
-
-    return [null, null, null];
-  }
-
-  /**
-   * Ambil teks dari seluruh part di candidates secara aman.
-   */
-  private function extractText($response): string
-  {
-    $texts = [];
-    $candidates = $response->candidates ?? [];
-
-    foreach ($candidates as $candidate) {
-      $parts = $candidate->content->parts ?? [];
-
-      foreach ($parts as $part) {
-        if (isset($part->text) && is_string($part->text) && $part->text !== '') {
-          $texts[] = $part->text;
-        }
-      }
-    }
-
-    return trim(implode("\n", $texts));
-  }
-
-  /**
-   * Deklarasi seluruh fungsi analitik untuk Gemini Function Calling.
-   */
-  private function buildAnalyticsTool(): Tool
+  private function buildAnalyticsTools(): array
   {
     $dateRangeProperties = [
-      'start_date' => new Schema(
-        type: DataType::STRING,
-        description: 'Tanggal awal periode format YYYY-MM-DD'
-      ),
-      'end_date' => new Schema(
-        type: DataType::STRING,
-        description: 'Tanggal akhir periode format YYYY-MM-DD'
-      ),
+      'start_date' => [
+        'type' => 'string',
+        'description' => 'Tanggal awal periode format YYYY-MM-DD',
+      ],
+      'end_date' => [
+        'type' => 'string',
+        'description' => 'Tanggal akhir periode format YYYY-MM-DD',
+      ],
     ];
 
-    $declarations = [
-      new FunctionDeclaration(
-        name: 'get_sales_summary',
-        description: 'Mengambil ringkasan total omzet dan jumlah transaksi pada rentang tanggal.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties,
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'get_best_selling_products',
-        description: 'Mengambil daftar produk terlaris berdasarkan jumlah terjual dan pendapatan pada rentang tanggal.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties + [
-            'limit' => new Schema(
-              type: DataType::INTEGER,
-              description: 'Jumlah produk teratas yang dikembalikan (default 5)'
-            ),
+    $definitions = [
+      [
+        'name' => 'get_sales_summary',
+        'description' => 'Mengambil ringkasan total omzet dan jumlah transaksi pada rentang tanggal.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties,
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'get_best_selling_products',
+        'description' => 'Mengambil daftar produk terlaris berdasarkan jumlah terjual dan pendapatan pada rentang tanggal.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties + [
+            'limit' => [
+              'type' => 'integer',
+              'description' => 'Jumlah produk teratas yang dikembalikan (default 5)',
+            ],
           ],
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'get_low_margin_products',
-        description: 'Mengambil daftar produk dengan margin rendah atau negatif berdasarkan item yang memiliki cost_at_sale.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties + [
-            'threshold' => new Schema(
-              type: DataType::NUMBER,
-              description: 'Ambang batas margin dalam bentuk desimal, contoh 0.15 untuk 15 persen (default 0.15)'
-            ),
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'get_low_margin_products',
+        'description' => 'Mengambil daftar produk dengan margin rendah atau negatif berdasarkan item yang memiliki cost_at_sale.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties + [
+            'threshold' => [
+              'type' => 'number',
+              'description' => 'Ambang batas margin dalam bentuk desimal, contoh 0.15 untuk 15 persen (default 0.15)',
+            ],
           ],
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'get_sales_by_category',
-        description: 'Mengambil total pendapatan dan kuantitas terjual untuk setiap kategori produk pada rentang tanggal.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties,
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'get_sales_trend',
-        description: 'Mengambil tren penjualan berdasarkan interval daily, weekly, atau monthly dengan filter opsional product_id atau category.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties + [
-            'interval' => new Schema(
-              type: DataType::STRING,
-              description: 'Interval agregasi: daily, weekly, atau monthly (default weekly)'
-            ),
-            'product_id' => new Schema(
-              type: DataType::STRING,
-              description: 'Filter berdasarkan ID produk (opsional)'
-            ),
-            'category' => new Schema(
-              type: DataType::STRING,
-              description: 'Filter kategori: Kopi, Minuman, Makanan, Snack, Dessert (opsional)'
-            ),
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'get_sales_by_category',
+        'description' => 'Mengambil total pendapatan dan kuantitas terjual untuk setiap kategori produk pada rentang tanggal.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties,
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'get_sales_trend',
+        'description' => 'Mengambil tren penjualan berdasarkan interval daily, weekly, atau monthly dengan filter opsional product_id atau category.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties + [
+            'interval' => [
+              'type' => 'string',
+              'description' => 'Interval agregasi: daily, weekly, atau monthly (default weekly)',
+            ],
+            'product_id' => [
+              'type' => 'string',
+              'description' => 'Filter berdasarkan ID produk (opsional)',
+            ],
+            'category' => [
+              'type' => 'string',
+              'description' => 'Filter kategori: Kopi, Minuman, Makanan, Snack, Dessert (opsional)',
+            ],
           ],
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'get_peak_hours',
-        description: 'Mengambil distribusi jumlah transaksi dan omzet per jam (00-23) dalam rentang tanggal.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: $dateRangeProperties,
-          required: ['start_date', 'end_date']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'compare_periods',
-        description: 'Membandingkan omzet, jumlah transaksi, dan kuantitas antara dua periode tanggal beserta persentase perubahannya.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: [
-            'period1_start' => new Schema(type: DataType::STRING, description: 'Tanggal awal periode 1 (YYYY-MM-DD)'),
-            'period1_end' => new Schema(type: DataType::STRING, description: 'Tanggal akhir periode 1 (YYYY-MM-DD)'),
-            'period2_start' => new Schema(type: DataType::STRING, description: 'Tanggal awal periode 2 (YYYY-MM-DD)'),
-            'period2_end' => new Schema(type: DataType::STRING, description: 'Tanggal akhir periode 2 (YYYY-MM-DD)'),
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'get_peak_hours',
+        'description' => 'Mengambil distribusi jumlah transaksi dan omzet per jam (00-23) dalam rentang tanggal.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => $dateRangeProperties,
+          'required' => ['start_date', 'end_date'],
+        ],
+      ],
+      [
+        'name' => 'compare_periods',
+        'description' => 'Membandingkan omzet, jumlah transaksi, dan kuantitas antara dua periode tanggal beserta persentase perubahannya.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => [
+            'period1_start' => ['type' => 'string', 'description' => 'Tanggal awal periode 1 (YYYY-MM-DD)'],
+            'period1_end' => ['type' => 'string', 'description' => 'Tanggal akhir periode 1 (YYYY-MM-DD)'],
+            'period2_start' => ['type' => 'string', 'description' => 'Tanggal awal periode 2 (YYYY-MM-DD)'],
+            'period2_end' => ['type' => 'string', 'description' => 'Tanggal akhir periode 2 (YYYY-MM-DD)'],
           ],
-          required: ['period1_start', 'period1_end', 'period2_start', 'period2_end']
-        )
-      ),
-      new FunctionDeclaration(
-        name: 'detect_sales_anomalies',
-        description: 'Mendeteksi produk dengan penjualan jauh di atas atau di bawah rata-rata 4 minggu terakhir.',
-        parameters: new Schema(
-          type: DataType::OBJECT,
-          properties: [],
-        )
-      ),
+          'required' => ['period1_start', 'period1_end', 'period2_start', 'period2_end'],
+        ],
+      ],
+      [
+        'name' => 'detect_sales_anomalies',
+        'description' => 'Mendeteksi produk dengan penjualan jauh di atas atau di bawah rata-rata 4 minggu terakhir.',
+        'parameters' => [
+          'type' => 'object',
+          'properties' => new \stdClass(),
+        ],
+      ],
     ];
 
-    return new Tool(functionDeclarations: $declarations);
+    return array_map(
+      static fn (array $definition): array => [
+        'type' => 'function',
+        'function' => $definition,
+      ],
+      $definitions
+    );
   }
 
   /**
-   * Eksekusi fungsi analitik sesuai nama fungsi dan argumen dari Gemini melalui AnalyticsService.
+   * @param  array<string, mixed>  $response
+   * @return array<string, mixed>|null
+   */
+  private function extractToolCall(array $response): ?array
+  {
+    $toolCalls = $response['tool_calls'] ?? null;
+
+    if (! is_array($toolCalls) || ! isset($toolCalls[0]) || ! is_array($toolCalls[0])) {
+      return null;
+    }
+
+    return $toolCalls[0];
+  }
+
+  /**
+   * Eksekusi fungsi analitik sesuai nama fungsi dan argumen dari DeepSeek melalui AnalyticsService.
    *
    * @param  array<string, mixed>  $args
    * @return array<string, mixed>
@@ -810,7 +723,7 @@ class AgentController extends Controller
   }
 
   /**
-   * Fallback ringkasan jika respons kedua Gemini kosong.
+   * Fallback ringkasan jika respons kedua DeepSeek kosong.
    *
    * @param  array<string, mixed>  $data
    */
