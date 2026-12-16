@@ -57,8 +57,9 @@ const TrafficBarChart = ({
                     dataKey="name"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: "#4b5563", fontSize: 15 }}
-                    interval={0}
+                    tick={{ fill: "#4b5563", fontSize: 12 }}
+                    minTickGap={8}
+                    interval="preserveStartEnd"
                 />
                 <YAxis
                     axisLine={false}
@@ -85,6 +86,7 @@ const TrafficBarChart = ({
 
 const Overview = () => {
     const [hide, setHide] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [reloadKey, setReloadKey] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -145,7 +147,11 @@ const Overview = () => {
     }, [reloadKey]);
 
     const handleClick = () => {
-        setHide(!hide);
+        if (window.matchMedia("(min-width: 768px)").matches) {
+            setHide((current) => !current);
+        } else {
+            setMobileNavOpen((current) => !current);
+        }
     };
 
     const monthData: ChartPoint[] = MONTH_NAMES.map((name, index) => {
@@ -196,16 +202,16 @@ const Overview = () => {
     ];
 
     return (
-        <div className="flex">
+        <div className="flex min-h-dvh min-w-0">
             {/* Sidebar */}
-            <Sidebar hide={hide} page={1} />
+            <Sidebar hide={hide} mobileOpen={mobileNavOpen} onMobileNavigate={() => setMobileNavOpen(false)} page={1} />
 
-            <div className="w-full">
+        <div className="min-w-0 flex-1">
                 {/* Header */}
-                <Header hide={hide} handleClick={handleClick} />
+            <Header hide={hide} mobileOpen={mobileNavOpen} handleClick={handleClick} />
 
                 {/* Content */}
-                <main className="px-7 py-5 space-y-5">
+                <main className="mx-auto w-full max-w-screen-2xl min-w-0 space-y-4 px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5 lg:px-7">
                     {loading ? (
                         <LoadingState label="Memuat ringkasan penjualan..." />
                     ) : error ? (
@@ -213,18 +219,18 @@ const Overview = () => {
                     ) : (
                         <>
                             {/* Statistik */}
-                            <div className="grid grid-cols-3 gap-5">
+                            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 2xl:grid-cols-3">
                                 {stats.map((stat) => (
                                     <div
                                         key={stat.title}
-                                        className="rounded-2xl border border-gray-300 px-6 py-5 space-y-1"
+                                        className="min-w-0 space-y-1 rounded-2xl border border-gray-300 px-4 py-4 sm:px-6 sm:py-5"
                                     >
-                                        <p className="text-lg font-medium">{stat.title}</p>
-                                        <div className="flex items-center justify-between">
-                                            <p className="text-3xl font-semibold">{stat.value}</p>
+                                        <p className="text-base font-medium sm:text-lg">{stat.title}</p>
+                                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                                            <p className="min-w-0 break-words text-xl font-semibold [overflow-wrap:anywhere] sm:text-2xl lg:text-3xl">{stat.value}</p>
                                             {stat.growth !== "—" && (
                                                 <p
-                                                    className={`text-xs flex items-center gap-1.5 ${
+                                                    className={`flex shrink-0 items-center gap-1.5 text-xs ${
                                                         stat.growth.startsWith("-")
                                                             ? "text-red-600"
                                                             : "text-blue-600"
@@ -248,14 +254,14 @@ const Overview = () => {
                             </div>
 
                             {/* Traffic by Month */}
-                            <div className="rounded-2xl border border-gray-300 px-6 py-5 space-y-3">
+                            <div className="min-w-0 space-y-3 rounded-2xl border border-gray-300 px-4 py-4 sm:px-6 sm:py-5">
                                 <p className="text-lg font-medium">Traffic by Month</p>
                                 <TrafficBarChart data={monthData} />
                             </div>
 
-                            <div className="grid grid-cols-2 gap-5">
+                            <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2 sm:gap-5">
                                 {/* Traffic by Category */}
-                                <div className="rounded-2xl border border-gray-300 px-6 py-5 space-y-3">
+                                <div className="min-w-0 space-y-3 rounded-2xl border border-gray-300 px-4 py-4 sm:px-6 sm:py-5">
                                     <p className="text-lg font-medium">Traffic by Category</p>
                                     {categoryData.length > 0 ? (
                                         <TrafficBarChart data={categoryData} height={190} />
@@ -265,10 +271,10 @@ const Overview = () => {
                                 </div>
 
                                 {/* Traffic by Year */}
-                                <div className="rounded-2xl border border-gray-300 px-6 py-5 space-y-5">
+                                <div className="min-w-0 space-y-5 rounded-2xl border border-gray-300 px-4 py-4 sm:px-6 sm:py-5">
                                     <p className="text-lg font-medium">Traffic by Year</p>
                                     {yearData.length > 0 ? (
-                                        <div className="flex items-center gap-10">
+                                        <div className="flex min-w-0 flex-col items-center gap-4 sm:flex-row sm:gap-6">
                                             <div className="size-30 shrink-0">
                                                 <ResponsiveContainer width="100%" height="100%">
                                                     <PieChart>
@@ -289,20 +295,20 @@ const Overview = () => {
                                                 </ResponsiveContainer>
                                             </div>
 
-                                            <div className="flex-1 space-y-2 pr-3">
+                                            <div className="w-full min-w-0 flex-1 space-y-2 sm:pr-3">
                                                 {yearData.map((item) => (
                                                     <div
                                                         key={item.name}
-                                                        className="flex items-center justify-between"
+                                                        className="flex min-w-0 items-center justify-between gap-3"
                                                     >
                                                         <div className="flex items-center gap-2">
                                                             <span
                                                                 className="size-1.5 rounded-full"
                                                                 style={{ backgroundColor: item.color }}
                                                             />
-                                                            <p>{item.name}</p>
+                                                            <p className="min-w-0 break-words [overflow-wrap:anywhere]">{item.name}</p>
                                                         </div>
-                                                        <p>{item.value}%</p>
+                                                        <p className="shrink-0 tabular-nums">{item.value}%</p>
                                                     </div>
                                                 ))}
                                             </div>

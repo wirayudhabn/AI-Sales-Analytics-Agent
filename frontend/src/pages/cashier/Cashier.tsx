@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { Icon } from "@iconify/react";
-import { SidebarCashier } from "../../components";
+import { Dialog, SidebarCashier } from "../../components";
 import { useAuth } from "../../context/AuthContext";
 import { db } from "../../db/offlineDb";
 import { syncPendingOrders, type SyncResult } from "../../services/offlineSync";
@@ -52,9 +52,113 @@ interface Receipt {
 const KEYPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "x"];
 
 const ReceiptRow = ({ label, value }: { label: string; value: string }) => (
-    <div className="flex justify-between">
-        <p>{label}</p>
-        <p>{value}</p>
+    <div className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1">
+        <p className="min-w-0 break-words [overflow-wrap:anywhere]">{label}</p>
+        <p className="min-w-0 break-words text-right [overflow-wrap:anywhere]">{value}</p>
+    </div>
+);
+
+type CartPanelProps = {
+    cart: CartItem[];
+    totalItems: number;
+    totalPrice: number;
+    titleId: string;
+    onClear: () => void;
+    onChangeQty: (id: string, delta: number) => void;
+    onPay: () => void;
+    onClose?: () => void;
+};
+
+const CartPanel = ({ cart, totalItems, totalPrice, titleId, onClear, onChangeQty, onPay, onClose }: CartPanelProps) => (
+    <div className="flex h-full min-h-0 flex-col">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-300 px-4 py-4 sm:px-6">
+            <div className="min-w-0">
+                <h2 id={titleId} className="break-words text-lg font-semibold sm:text-xl">Detail Pesanan</h2>
+                <p className="font-medium text-gray-600">{totalItems} item terpilih</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+                <button
+                    type="button"
+                    onClick={onClear}
+                    disabled={cart.length === 0}
+                    aria-label="Bersihkan keranjang"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <Icon className="text-xl" icon="ant-design:clear-outlined" aria-hidden="true" />
+                    <span className="hidden sm:inline">Clear</span>
+                </button>
+                {onClose && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Tutup keranjang"
+                        className="flex size-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100"
+                    >
+                        <Icon icon="lucide:x" className="text-xl" aria-hidden="true" />
+                    </button>
+                )}
+            </div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+            {cart.length === 0 ? (
+                <p className="py-8 text-center text-gray-500">Belum ada item dipilih</p>
+            ) : (
+                cart.map((item) => (
+                    <div
+                        key={item.id}
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-300 px-3 py-3"
+                    >
+                        <div className="min-w-0 flex-1">
+                            <p className="break-words text-base font-semibold [overflow-wrap:anywhere]">{item.name}</p>
+                            <p className="text-sm text-gray-600">{formatRupiah(item.price)}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+                            <div className="flex items-center rounded-lg border border-gray-300">
+                                <button
+                                    type="button"
+                                    aria-label={`Kurangi jumlah ${item.name}`}
+                                    onClick={() => onChangeQty(item.id, -1)}
+                                    className="flex size-11 items-center justify-center rounded-l-lg hover:bg-gray-100"
+                                >
+                                    -
+                                </button>
+                                <span className="min-w-8 text-center tabular-nums">{item.qty}</span>
+                                <button
+                                    type="button"
+                                    aria-label={`Tambah jumlah ${item.name}`}
+                                    onClick={() => onChangeQty(item.id, 1)}
+                                    className="flex size-11 items-center justify-center rounded-r-lg hover:bg-gray-100"
+                                >
+                                    +
+                                </button>
+                            </div>
+                            <p className="break-words text-right text-sm font-semibold [overflow-wrap:anywhere] sm:text-base">
+                                {formatRupiah(item.price * item.qty)}
+                            </p>
+                        </div>
+                    </div>
+                ))
+            )}
+        </div>
+
+        <div className="space-y-3 border-t border-gray-300 px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-base font-semibold sm:text-lg">Total Tagihan</p>
+                <p className="break-words text-right text-base font-semibold text-blue-600 [overflow-wrap:anywhere] sm:text-lg">
+                    {formatRupiah(totalPrice)}
+                </p>
+            </div>
+            <button
+                type="button"
+                onClick={onPay}
+                disabled={cart.length === 0}
+                className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-blue-600 py-2 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                <Icon icon="lucide:wallet" className="text-xl" aria-hidden="true" />
+                Pay Now
+            </button>
+        </div>
     </div>
 );
 
@@ -68,6 +172,7 @@ const Cashier = () => {
     const [search, setSearch] = useState("");
     const [activeCategory, setActiveCategory] = useState("Semua");
     const [cart, setCart] = useState<CartItem[]>([]);
+    const [showMobileCart, setShowMobileCart] = useState(false);
 
     // Payment
     const [showPayment, setShowPayment] = useState(false);
@@ -194,6 +299,15 @@ const Cashier = () => {
         };
     }, []);
 
+    useEffect(() => {
+        const media = window.matchMedia("(min-width: 1024px)");
+        const closeCartOnDesktop = (event: MediaQueryListEvent) => {
+            if (event.matches) setShowMobileCart(false);
+        };
+        media.addEventListener("change", closeCartOnDesktop);
+        return () => media.removeEventListener("change", closeCartOnDesktop);
+    }, []);
+
     const categories = useMemo(() => {
         const preferred = CATEGORIES.filter((category) => menu.some((item) => item.category === category));
         const extras = Array.from(new Set(menu.map((item) => item.category))).filter(
@@ -241,6 +355,7 @@ const Cashier = () => {
         setPaymentMethod("Tunai");
         setCashReceived("");
         setSubmitError("");
+        setShowMobileCart(false);
         setShowPayment(true);
     };
 
@@ -347,12 +462,12 @@ const Cashier = () => {
     };
 
     return (
-        <div className="flex min-h-dvh">
+        <div className="mx-auto flex min-h-dvh min-w-0 w-full max-w-screen-2xl">
             {/* Sidebar */}
             <SidebarCashier page={1} />
 
             {/* Menu */}
-            <main className="px-7 py-5 space-y-5 w-full h-screen overflow-y-auto">
+            <main className="min-w-0 flex-1 space-y-4 px-4 pt-[calc(4.5rem+env(safe-area-inset-top))] pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-5 md:pb-5 lg:h-dvh lg:space-y-5 lg:overflow-y-auto lg:px-7">
                 {/* Status Koneksi & Antrean Sync */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -375,13 +490,13 @@ const Cashier = () => {
                     </div>
 
                     {syncNotice && (
-                        <p className="text-xs font-medium text-red-600">{syncNotice}</p>
+                        <p role="status" className="break-words text-xs font-medium text-red-600 [overflow-wrap:anywhere]">{syncNotice}</p>
                     )}
                 </div>
 
                 {/* Search Bar & Kategori */}
-                <div className="flex items-center gap-3">
-                    <div className="bg-gray-300/30 flex items-center gap-2 rounded-lg flex-1">
+                <div className="flex min-w-0 flex-col gap-3 xl:flex-row">
+                    <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-gray-300/30">
                         <Icon
                             icon="lucide:search"
                             className="text-gray-500 ml-3"
@@ -391,19 +506,21 @@ const Cashier = () => {
 
                         <input
                             type="search"
+                            aria-label="Cari menu"
                             placeholder="Search"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="py-2 pr-3 text-sm outline-none w-full bg-transparent"
+                            className="min-h-11 w-full min-w-0 bg-transparent py-2 pr-3 text-base outline-none"
                         />
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex max-w-full flex-wrap gap-2">
                         {categories.map((category) => (
                             <button
+                                type="button"
                                 key={category}
                                 onClick={() => setActiveCategory(category)}
-                                className={`cursor-pointer px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                                className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                                     activeCategory === category
                                         ? "bg-blue-600 text-white"
                                         : "bg-gray-300/50 text-gray-600 hover:bg-gray-300"
@@ -433,24 +550,32 @@ const Cashier = () => {
                         </button>
                     </div>
                 ) : filteredMenu.length > 0 ? (
-                    <div className="grid grid-cols-4 gap-5">
+                    <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4 xl:gap-5">
                         {filteredMenu.map((item) => (
                             <button
+                                type="button"
                                 key={item.id}
                                 onClick={() => addToCart(item)}
-                                className="cursor-pointer text-left rounded-lg border border-gray-300 overflow-hidden bg-white hover:border-blue-600 transition-colors"
+                                aria-label={`Tambah ${item.name} ke pesanan`}
+                                className="min-w-0 cursor-pointer overflow-hidden rounded-lg border border-gray-300 bg-white text-left transition-colors hover:border-blue-600"
                             >
                                 <img
                                     src={item.image}
                                     alt={item.name}
                                     onError={(e) => {
-                                        e.currentTarget.src = FALLBACK_IMAGE;
+                                        if (e.currentTarget.getAttribute("src") === FALLBACK_IMAGE) {
+                                            e.currentTarget.style.visibility = "hidden";
+                                        } else {
+                                            e.currentTarget.src = FALLBACK_IMAGE;
+                                        }
                                     }}
-                                    className="w-full aspect-7/5 object-cover"
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="aspect-7/5 w-full object-cover"
                                 />
-                                <div className="px-3 py-2">
-                                    <p className="text-lg font-semibold">{item.name}</p>
-                                    <p className="text-gray-600">{formatRupiah(item.price)}</p>
+                                <div className="min-w-0 px-3 py-2">
+                                    <p className="break-words text-base font-semibold [overflow-wrap:anywhere] sm:text-lg">{item.name}</p>
+                                    <p className="break-words text-sm text-gray-600 [overflow-wrap:anywhere] sm:text-base">{formatRupiah(item.price)}</p>
                                 </div>
                             </button>
                         ))}
@@ -460,115 +585,92 @@ const Cashier = () => {
                 )}
             </main>
 
-            <div className="bg-gray-300 w-0.5 self-stretch"></div>
+            <aside className="sticky top-0 hidden h-dvh w-[min(32rem,34vw)] shrink-0 flex-col border-l border-gray-300 bg-white lg:flex">
+                <CartPanel
+                    cart={cart}
+                    totalItems={totalItems}
+                    totalPrice={totalPrice}
+                    titleId="desktop-cart-title"
+                    onClear={clearCart}
+                    onChangeQty={changeQty}
+                    onPay={openPayment}
+                />
+            </aside>
 
-            {/* Detail */}
-            <div className="w-1/3 shrink-0 h-screen flex flex-col">
-                <div className="flex items-center justify-between px-7 py-5 border-b border-gray-300">
-                    <div>
-                        <p className="text-2xl font-semibold">Detail Pesanan</p>
-                        <p className="font-medium text-gray-600">{totalItems} item terpilih</p>
-                    </div>
-                    <button
-                        onClick={clearCart}
-                        className="cursor-pointer text-red-600 flex gap-2 items-center"
-                    >
-                        <Icon className="text-xl" icon="ant-design:clear-outlined" /> Clear
-                    </button>
-                </div>
-
-                <div className="flex-1 px-7 py-5 space-y-3 overflow-y-auto">
-                    {cart.length === 0 ? (
-                        <p className="py-10 text-center text-gray-500">Belum ada item dipilih</p>
-                    ) : (
-                        cart.map((item) => (
-                            <div
-                                key={item.id}
-                                className="px-4 py-2 rounded-lg border border-gray-300 flex justify-between items-center"
-                            >
-                                <div>
-                                    <p className="text-lg font-semibold">{item.name}</p>
-                                    <p className="text-gray-600">{formatRupiah(item.price)}</p>
-                                </div>
-                                <div className="flex items-center gap-5">
-                                    <div className="flex items-center rounded-sm border border-gray-300 w-fit">
-                                        <button
-                                            onClick={() => changeQty(item.id, -1)}
-                                            className="cursor-pointer px-3 py-1"
-                                        >
-                                            -
-                                        </button>
-                                        <p>{item.qty}</p>
-                                        <button
-                                            onClick={() => changeQty(item.id, 1)}
-                                            className="cursor-pointer px-3 py-1"
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-                                    <p className="text-lg font-semibold">
-                                        {formatRupiah(item.price * item.qty)}
-                                    </p>
-                                </div>
-                            </div>
-                        ))
-                    )}
-                </div>
-
-                {/* Total & Pay */}
-                <div className="px-7 py-5 border-t border-gray-300 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <p className="text-lg font-semibold">Total Tagihan</p>
-                        <p className="text-lg font-semibold text-blue-600">
-                            {formatRupiah(totalPrice)}
-                        </p>
-                    </div>
-                    <button
-                        onClick={openPayment}
-                        disabled={cart.length === 0}
-                        className="cursor-pointer w-full bg-blue-600 text-white py-2 rounded-lg flex items-center justify-center gap-2 font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        <Icon icon="lucide:wallet" className="text-xl" />
-                        Pay Now
-                    </button>
-                </div>
+            <div className="fixed inset-x-0 bottom-0 z-20 border-t border-gray-300 bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden">
+                <button
+                    type="button"
+                    onClick={() => setShowMobileCart(true)}
+                    disabled={cart.length === 0}
+                    aria-label={`Buka keranjang, ${totalItems} item, total ${formatRupiah(totalPrice)}`}
+                    className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg bg-blue-600 px-4 py-2 text-left font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <span className="min-w-0 break-words">{totalItems} item - Lihat keranjang</span>
+                    <span className="shrink-0">{formatRupiah(totalPrice)}</span>
+                </button>
             </div>
+
+            <Dialog
+                open={showMobileCart}
+                onClose={() => setShowMobileCart(false)}
+                labelledBy="mobile-cart-title"
+                placement="bottom"
+                className="h-[min(85dvh,48rem)] w-full max-w-lg overflow-hidden rounded-t-2xl bg-white md:rounded-2xl"
+            >
+                <CartPanel
+                    cart={cart}
+                    totalItems={totalItems}
+                    totalPrice={totalPrice}
+                    titleId="mobile-cart-title"
+                    onClear={clearCart}
+                    onChangeQty={changeQty}
+                    onPay={openPayment}
+                    onClose={() => setShowMobileCart(false)}
+                />
+            </Dialog>
 
             {/* Modal Transaksi */}
             {showPayment && (
-                <div onClick={() => setShowPayment(false)} className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center">
-                    <div onClick={(e) => e.stopPropagation()} className="flex w-190 rounded-xl overflow-hidden">
+                <Dialog
+                    open={showPayment}
+                    onClose={() => setShowPayment(false)}
+                    labelledBy="payment-dialog-title"
+                    className="w-full max-w-3xl rounded-xl bg-white"
+                >
+                    <div className="grid min-w-0 grid-cols-1 md:grid-cols-[minmax(12rem,0.8fr)_minmax(0,1.2fr)]">
                         {/* Kiri: ringkasan */}
-                        <div className="w-100 bg-slate-800 text-white px-8 py-8 flex flex-col justify-between">
+                        <section className="flex flex-col justify-between gap-5 bg-slate-800 px-4 py-4 text-white sm:px-6 sm:py-6 md:px-8 md:py-8">
                             <div className="space-y-4">
-                                <p className="text-2xl font-semibold">Transaksi</p>
+                                <h2 id="payment-dialog-title" className="text-xl font-semibold sm:text-2xl">Transaksi</h2>
                                 <div className="space-y-1">
-                                    <div className="flex justify-between">
+                                    <div className="flex flex-wrap justify-between gap-2">
                                         <p>Total item dipilih</p>
                                         <p>{totalItems}</p>
                                     </div>
-                                    <div className="flex justify-between">
+                                    <div className="flex flex-wrap justify-between gap-2">
                                         <p>Total tagihan</p>
-                                        <p>{formatRupiah(totalPrice)}</p>
+                                        <p className="break-words [overflow-wrap:anywhere]">{formatRupiah(totalPrice)}</p>
                                     </div>
                                 </div>
                             </div>
                             <div>
                                 <p>Kembalian</p>
-                                <p className="text-3xl font-semibold">{formatRupiah(change)}</p>
+                                <p className="break-words text-2xl font-semibold [overflow-wrap:anywhere] sm:text-3xl">{formatRupiah(change)}</p>
                             </div>
-                        </div>
+                        </section>
 
                         {/* Kanan: metode & keypad */}
-                        <div className="flex-1 bg-white px-8 py-8 space-y-3">
-                            <p className="text-2xl font-semibold">Pilih metode pembayaran</p>
+                        <section className="min-w-0 space-y-3 bg-white px-4 py-4 sm:px-6 sm:py-6 md:px-8 md:py-8">
+                            <h3 className="text-lg font-semibold sm:text-2xl">Pilih metode pembayaran</h3>
 
-                            <div className="grid grid-cols-3 gap-2">
+                            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                                 {(["Tunai", "QRIS", "Transfer"] as PaymentMethod[]).map((method) => (
                                     <button
+                                        type="button"
                                         key={method}
                                         onClick={() => setPaymentMethod(method)}
-                                        className={`cursor-pointer flex items-center justify-center gap-2 py-2 rounded-lg border ${
+                                        aria-pressed={paymentMethod === method}
+                                        className={`flex min-h-14 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 py-2 text-xs sm:flex-row sm:gap-2 sm:px-2 sm:text-sm ${
                                             paymentMethod === method
                                                 ? "border-blue-600 bg-blue-50 text-blue-600"
                                                 : "border-gray-700 text-gray-700"
@@ -589,18 +691,20 @@ const Cashier = () => {
                                 ))}
                             </div>
 
-                            <div className="border border-gray-300 rounded-lg px-3 py-2">
+                            <div className="min-w-0 rounded-lg border border-gray-300 px-3 py-2">
                                 <p className="text-gray-600">Uang diterima</p>
-                                <p className="text-2xl font-semibold text-right">{formatRupiah(paid)}</p>
+                                <p className="break-words text-right text-xl font-semibold [overflow-wrap:anywhere] sm:text-2xl">{formatRupiah(paid)}</p>
                             </div>
 
                             <div className="grid grid-cols-3 gap-2">
                                 {KEYPAD.map((key) => (
                                     <button
+                                        type="button"
                                         key={key}
                                         onClick={() => handleKeypad(key)}
                                         disabled={paymentMethod !== "Tunai"}
-                                        className={`cursor-pointer h-20 rounded-lg border text-2xl disabled:opacity-50 disabled:cursor-not-allowed ${
+                                        aria-label={key === "x" ? "Hapus digit terakhir" : key === "C" ? "Hapus nominal" : key}
+                                        className={`min-h-11 h-12 cursor-pointer rounded-lg border text-xl disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:text-2xl md:h-16 ${
                                             key === "C"
                                                 ? "bg-red-600 border-red-600 text-white"
                                                 : key === "x"
@@ -614,27 +718,33 @@ const Cashier = () => {
                             </div>
 
                             {submitError && (
-                                <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">{submitError}</p>
+                                <p role="alert" className="break-words rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600 [overflow-wrap:anywhere]">{submitError}</p>
                             )}
 
                             <button
+                                type="button"
                                 onClick={handleSubmit}
                                 disabled={!canSubmit || submitting}
-                                className="cursor-pointer w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="min-h-12 w-full cursor-pointer rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {submitting ? "Memproses..." : "Submit"}
                             </button>
-                        </div>
+                        </section>
                     </div>
-                </div>
+                </Dialog>
             )}
 
             {/* Modal Struk */}
             {receipt && (
-                <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center">
-                    <div className="w-100 space-y-3">
-                        {/* Tambahkan id="printable-receipt" di div utama struk */}
-                        <div id="printable-receipt" className="bg-white rounded-xl px-8 py-8 text-lg">
+                <Dialog
+                    open={Boolean(receipt)}
+                    onClose={closeReceipt}
+                    closeOnBackdrop={false}
+                    labelledBy="pos-receipt-dialog-title"
+                    className="w-full max-w-md space-y-3 rounded-xl"
+                >
+                        <h2 id="pos-receipt-dialog-title" className="sr-only">Struk transaksi</h2>
+                        <div id="printable-receipt" className="max-h-[min(70dvh,42rem)] overflow-y-auto rounded-xl bg-white px-4 py-5 text-base sm:px-8 sm:py-8 sm:text-lg">
                             <div className="text-center space-y-1 pb-5 border-b border-gray-300">
                                 <p className="text-2xl font-semibold">Indo Cafe</p>
                                 <p className="text-gray-600 text-base">Jl. raya cafe No.88 Denpasar</p>
@@ -674,20 +784,21 @@ const Cashier = () => {
 
                         <div className="grid grid-cols-2 gap-2">
                             <button
+                                type="button"
                                 onClick={closeReceipt}
-                                className="cursor-pointer bg-white py-2 rounded-lg"
+                                className="min-h-11 cursor-pointer rounded-lg bg-white py-2 hover:bg-gray-100"
                             >
                                 Close
                             </button>
                             <button
+                                type="button"
                                 onClick={() => window.print()}
-                                className="cursor-pointer bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700"
+                                className="min-h-11 cursor-pointer rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-700"
                             >
                                 Print
                             </button>
                         </div>
-                    </div>
-                </div>
+                </Dialog>
             )}
         </div>
     )

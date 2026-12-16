@@ -6,8 +6,8 @@ const ChatMessage = ({ role, content }: ChatMessageData) => {
             <p
                 className={
                     role === "user"
-                        ? "max-w-[80%] break-words rounded-lg bg-blue-600 px-4 py-2 text-white whitespace-pre-wrap leading-relaxed"
-                        : "max-w-[80%] break-words whitespace-pre-wrap leading-relaxed text-gray-900"
+                        ? "max-w-[90%] break-words rounded-lg bg-blue-600 px-4 py-2 text-white whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere] sm:max-w-[80%]"
+                        : "max-w-[90%] break-words whitespace-pre-wrap leading-relaxed text-gray-900 [overflow-wrap:anywhere] sm:max-w-[80%]"
                 }
             >
                 {content}

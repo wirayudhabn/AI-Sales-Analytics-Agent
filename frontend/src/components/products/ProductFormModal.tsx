@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "@iconify/react";
+import Dialog from "../layout/Dialog";
 import { createProduct, updateProduct } from "../../services/products";
 import { toApiError } from "../../services/api";
 import { CATEGORIES, formatRupiah } from "../../utils/format";
@@ -14,7 +15,7 @@ type ProductFormModalProps = {
 };
 
 const inputClass =
-    "w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 outline-none focus:border-blue-600";
+    "min-h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 outline-none focus:border-blue-600";
 
 const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalProps) => {
     const [name, setName] = useState("");
@@ -96,15 +97,19 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+        <Dialog
+            open={open}
+            onClose={onClose}
+            labelledBy="product-dialog-title"
+            className="w-full max-w-xl rounded-2xl bg-white p-4 sm:p-6"
+        >
             <form
                 onSubmit={handleSubmit}
-                onClick={(event) => event.stopPropagation()}
-                className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 space-y-4"
+                className="space-y-4"
             >
                 <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-semibold">{product ? "Edit Produk" : "Tambah Produk"}</h2>
-                    <button type="button" onClick={onClose} aria-label="Tutup" className="cursor-pointer text-gray-500">
+                    <h2 id="product-dialog-title" className="min-w-0 break-words text-xl font-semibold">{product ? "Edit Produk" : "Tambah Produk"}</h2>
+                    <button type="button" onClick={onClose} aria-label="Tutup" className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100">
                         <Icon icon="lucide:x" className="text-2xl" />
                     </button>
                 </div>
@@ -113,6 +118,8 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
                     <label className="text-sm font-medium" htmlFor="product-name">Nama Produk</label>
                     <input
                         id="product-name"
+                        type="text"
+                        data-dialog-initial-focus
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         placeholder="Contoh: Cafe Latte"
@@ -136,13 +143,15 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
                     {fieldErrors.category && <p className="text-sm text-red-600">{fieldErrors.category}</p>}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1">
                         <label className="text-sm font-medium" htmlFor="product-selling-price">Harga Jual</label>
                         <input
                             id="product-selling-price"
                             type="number"
                             min={0}
+                            step={1}
+                            inputMode="numeric"
                             value={sellingPrice}
                             onChange={(event) => setSellingPrice(event.target.value)}
                             placeholder="18000"
@@ -157,6 +166,8 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
                             id="product-cost-price"
                             type="number"
                             min={0}
+                            step={1}
+                            inputMode="numeric"
                             value={costPrice}
                             onChange={(event) => setCostPrice(event.target.value)}
                             placeholder="8000"
@@ -193,6 +204,7 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
                         type="checkbox"
                         checked={isActive}
                         onChange={(event) => setIsActive(event.target.checked)}
+                        className="size-5"
                     />
                     Produk aktif
                 </label>
@@ -201,26 +213,26 @@ const ProductFormModal = ({ open, product, onClose, onSaved }: ProductFormModalP
                     <p className="text-sm text-gray-500">Harga jual: {formatRupiah(Number(sellingPrice))}</p>
                 )}
 
-                {error && <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">{error}</p>}
+                {error && <p role="alert" className="break-words rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600 [overflow-wrap:anywhere]">{error}</p>}
 
-                <div className="flex justify-end gap-3 pt-2">
+                <div className="flex flex-col-reverse justify-end gap-2 pt-2 sm:flex-row sm:gap-3">
                     <button
                         type="button"
                         onClick={onClose}
-                        className="cursor-pointer rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-100"
+                        className="min-h-11 cursor-pointer rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-100"
                     >
                         Batal
                     </button>
                     <button
                         type="submit"
                         disabled={submitting}
-                        className="cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-11 cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {submitting ? "Menyimpan..." : "Simpan"}
                     </button>
                 </div>
             </form>
-        </div>
+        </Dialog>
     );
 };
 

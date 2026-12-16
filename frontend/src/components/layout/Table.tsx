@@ -56,16 +56,17 @@ export default function Table<T>({
     };
 
     return (
-        <div className="w-full space-y-4">
+        <div className="w-full min-w-0 space-y-4">
             {/* Table */}
-            <div className="w-full overflow-x-auto">
-                <table className="w-full min-w-160 text-sm">
+            <div className="w-full min-w-0 overflow-x-auto overscroll-x-contain">
+                <table aria-label="Data tabel" className="w-full min-w-160 text-sm">
                     <thead>
                         <tr className="border-b border-gray-200">
                             {columns.map((col) => (
                                 <th
                                     key={col.key}
-                                    className={`py-3 pr-4 font-semibold ${ALIGN[col.align ?? "left"]} ${col.className ?? ""}`}
+                                    scope="col"
+                                    className={`break-words py-3 pr-4 font-semibold [overflow-wrap:anywhere] ${ALIGN[col.align ?? "left"]} ${col.className ?? ""}`}
                                 >
                                     {col.header}
                                 </th>
@@ -83,7 +84,7 @@ export default function Table<T>({
                                     {columns.map((col) => (
                                         <td
                                             key={col.key}
-                                            className={`py-3.5 pr-4 text-secondary ${ALIGN[col.align ?? "left"]} ${col.className ?? ""}`}
+                                            className={`break-words py-3.5 pr-4 text-secondary [overflow-wrap:anywhere] ${ALIGN[col.align ?? "left"]} ${col.className ?? ""}`}
                                         >
                                             {col.render
                                                 ? col.render(row, i)
@@ -115,14 +116,14 @@ export default function Table<T>({
                 </p>
 
                 {totalPages > 1 && (
-                    <nav className="flex items-center gap-1.5" aria-label="Pagination">
+                    <nav className="flex flex-wrap items-center justify-end gap-1" aria-label="Pagination">
                         {/* Prev */}
                         <button
                             type="button"
                             onClick={() => goTo(page - 1)}
                             disabled={page <= 1}
                             aria-label="Halaman sebelumnya"
-                            className="flex size-8 items-center justify-center rounded-md border border-gray-300 text-sm transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="flex size-11 shrink-0 items-center justify-center rounded-md border border-gray-300 text-sm transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                                 <path d="m15 18-6-6 6-6" />
@@ -134,7 +135,7 @@ export default function Table<T>({
                             p === "..." ? (
                                 <span
                                     key={`dots-${i}`}
-                                    className="flex size-8 items-center justify-center text-sm text-secondary"
+                                    className="flex size-11 shrink-0 items-center justify-center text-sm text-secondary"
                                 >
                                     …
                                 </span>
@@ -144,7 +145,7 @@ export default function Table<T>({
                                     type="button"
                                     onClick={() => goTo(p)}
                                     aria-current={p === page ? "page" : undefined}
-                                    className={`flex size-8 items-center justify-center rounded-md text-sm transition-colors ${
+                                    className={`flex size-11 shrink-0 items-center justify-center rounded-md text-sm transition-colors ${
                                         p === page
                                             ? "bg-blue-600 text-white"
                                             : "border border-gray-300 hover:bg-gray-100"
@@ -161,7 +162,7 @@ export default function Table<T>({
                             onClick={() => goTo(page + 1)}
                             disabled={page >= totalPages}
                             aria-label="Halaman berikutnya"
-                            className="flex size-8 items-center justify-center rounded-md border border-gray-300 text-sm transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="flex size-11 shrink-0 items-center justify-center rounded-md border border-gray-300 text-sm transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                                 <path d="m9 18 6-6-6-6" />

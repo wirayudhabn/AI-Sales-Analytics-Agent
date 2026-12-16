@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { EmptyState, ErrorState, Header, LoadingState, Sidebar, Table } from "../../components";
+import { Dialog, EmptyState, ErrorState, Header, LoadingState, Sidebar, Table } from "../../components";
 import type { TableColumn } from "../../components";
 import { getOrders } from "../../services/orders";
 import { toApiError } from "../../services/api";
@@ -29,6 +29,7 @@ const EyeIcon = () => (
 
 const Orders = () => {
     const [hide, setHide] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [page, setPage] = useState(1);
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
@@ -44,7 +45,11 @@ const Orders = () => {
     const [detail, setDetail] = useState<OrderDetail | null>(null);
 
     const handleClick = () => {
-        setHide(!hide);
+        if (window.matchMedia("(min-width: 768px)").matches) {
+            setHide((current) => !current);
+        } else {
+            setMobileNavOpen((current) => !current);
+        }
     };
 
     useEffect(() => {
@@ -143,7 +148,7 @@ const Orders = () => {
                 <button
                     type="button"
                     aria-label={`Lihat detail ${row.orderId}`}
-                    className="cursor-pointer text-blue-600"
+                    className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
                     onClick={() => openDetail(row.id)}
                 >
                     <EyeIcon />
@@ -157,42 +162,44 @@ const Orders = () => {
     const pageSize = pagination?.limit ?? PAGE_SIZE;
 
     return (
-        <div className="flex">
+        <div className="flex min-h-dvh min-w-0">
             {/* Sidebar */}
-            <Sidebar hide={hide} page={3} />
+            <Sidebar hide={hide} mobileOpen={mobileNavOpen} onMobileNavigate={() => setMobileNavOpen(false)} page={3} />
 
             <div className="w-full min-w-0">
                 {/* Header */}
-                <Header hide={hide} handleClick={handleClick} />
+                <Header hide={hide} mobileOpen={mobileNavOpen} handleClick={handleClick} />
 
-                <main className="p-6 space-y-5">
+                <main className="mx-auto min-w-0 w-full max-w-screen-2xl space-y-5 px-4 py-4 sm:px-6 sm:py-5 lg:px-7">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                         <h1 className="text-xl font-semibold">History</h1>
                         <div className="flex flex-wrap items-center gap-2">
                             <input
                                 type="date"
+                                aria-label="Tanggal mulai"
                                 value={draftStart}
                                 onChange={(event) => setDraftStart(event.target.value)}
-                                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+                                className="min-h-11 max-w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600"
                             />
                             <span className="text-gray-500">s/d</span>
                             <input
                                 type="date"
+                                aria-label="Tanggal akhir"
                                 value={draftEnd}
                                 onChange={(event) => setDraftEnd(event.target.value)}
-                                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+                                className="min-h-11 max-w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600"
                             />
                             <button
                                 type="button"
                                 onClick={applyFilter}
-                                className="cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+                                className="min-h-11 cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
                             >
                                 Terapkan
                             </button>
                             <button
                                 type="button"
                                 onClick={resetFilter}
-                                className="cursor-pointer rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-100"
+                                className="min-h-11 cursor-pointer rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-100"
                             >
                                 Reset
                             </button>
@@ -223,49 +230,48 @@ const Orders = () => {
             </div>
 
             {detail && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-                    onClick={() => setDetail(null)}
+                <Dialog
+                    open={Boolean(detail)}
+                    onClose={() => setDetail(null)}
+                    labelledBy="order-detail-title"
+                    className="w-full max-w-2xl rounded-2xl bg-white p-4 sm:p-6"
                 >
-                    <div
-                        onClick={(event) => event.stopPropagation()}
-                        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 space-y-4"
-                    >
+                    <div className="space-y-4">
                         <div className="flex items-center justify-between">
-                            <h2 className="text-xl font-semibold">{detail.order.transaction_id}</h2>
+                            <h2 id="order-detail-title" className="min-w-0 break-words text-xl font-semibold [overflow-wrap:anywhere]">{detail.order.transaction_id}</h2>
                             <button
                                 type="button"
                                 onClick={() => setDetail(null)}
-                                className="cursor-pointer text-gray-500"
+                                className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
                                 aria-label="Tutup"
                             >
                                 &times;
                             </button>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 text-sm text-gray-600">
+                        <div className="grid grid-cols-1 gap-2 break-words text-sm text-gray-600 sm:grid-cols-2">
                             <p>Tanggal: {formatDate(detail.order.transaction_time)}</p>
                             <p>Metode: {detail.order.payment_method}</p>
                             <p>Sumber: {detail.order.source}</p>
                             <p>Total item: {detail.totalQty}</p>
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div className="min-w-0 overflow-x-auto overscroll-x-contain">
                             <table className="w-full min-w-100 text-sm">
                                 <thead>
                                     <tr className="border-b border-gray-200 text-left">
-                                        <th className="py-2 pr-4 font-semibold">Produk</th>
-                                        <th className="py-2 pr-4 font-semibold">Kategori</th>
-                                        <th className="py-2 pr-4 font-semibold">Qty</th>
-                                        <th className="py-2 pr-4 font-semibold">Harga</th>
-                                        <th className="py-2 font-semibold">Subtotal</th>
+                                        <th scope="col" className="py-2 pr-4 font-semibold">Produk</th>
+                                        <th scope="col" className="py-2 pr-4 font-semibold">Kategori</th>
+                                        <th scope="col" className="py-2 pr-4 font-semibold">Qty</th>
+                                        <th scope="col" className="py-2 pr-4 font-semibold">Harga</th>
+                                        <th scope="col" className="py-2 font-semibold">Subtotal</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {detail.order.items.map((item, index) => (
                                         <tr key={`${item.product_id}-${index}`} className="border-b border-gray-100">
-                                            <td className="py-2 pr-4">{item.product_name}</td>
-                                            <td className="py-2 pr-4">{item.category}</td>
+                                            <td className="break-words py-2 pr-4 [overflow-wrap:anywhere]">{item.product_name}</td>
+                                            <td className="break-words py-2 pr-4 [overflow-wrap:anywhere]">{item.category}</td>
                                             <td className="py-2 pr-4">{item.qty}</td>
                                             <td className="py-2 pr-4">{formatRupiah(item.price_at_sale)}</td>
                                             <td className="py-2">{formatRupiah(item.price_at_sale * item.qty)}</td>
@@ -279,7 +285,7 @@ const Orders = () => {
                             Total: {formatRupiah(detail.order.total)}
                         </p>
                     </div>
-                </div>
+                </Dialog>
             )}
         </div>
     );

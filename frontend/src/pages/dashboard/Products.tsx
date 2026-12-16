@@ -13,6 +13,7 @@ const PAGE_SIZE = 10;
 
 const Products = () => {
     const [hide, setHide] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -31,7 +32,11 @@ const Products = () => {
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const handleClick = () => {
-        setHide(!hide);
+        if (window.matchMedia("(min-width: 768px)").matches) {
+            setHide((current) => !current);
+        } else {
+            setMobileNavOpen((current) => !current);
+        }
     };
 
     useEffect(() => {
@@ -136,12 +141,12 @@ const Products = () => {
             header: "Aksi",
             align: "center",
             render: (row) => (
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-center gap-1">
                     <button
                         type="button"
                         onClick={() => openEditModal(row)}
                         aria-label="Edit"
-                        className="cursor-pointer text-blue-600"
+                        className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
                     >
                         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor">
                             <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
@@ -152,7 +157,7 @@ const Products = () => {
                         onClick={() => handleDelete(row)}
                         disabled={deletingId === row._id}
                         aria-label="Hapus"
-                        className="cursor-pointer text-red-600 disabled:opacity-40"
+                        className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-40"
                     >
                         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor">
                             <path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
@@ -168,21 +173,21 @@ const Products = () => {
     const pageSize = pagination?.limit ?? PAGE_SIZE;
 
     return (
-        <div className="flex">
+        <div className="flex min-h-dvh min-w-0">
             {/* Sidebar */}
-            <Sidebar hide={hide} page={2} />
+            <Sidebar hide={hide} mobileOpen={mobileNavOpen} onMobileNavigate={() => setMobileNavOpen(false)} page={2} />
 
-            <div className="w-full">
+            <div className="min-w-0 flex-1">
                 {/* Header */}
-                <Header hide={hide} handleClick={handleClick} />
+                <Header hide={hide} mobileOpen={mobileNavOpen} handleClick={handleClick} />
 
                 {/* Content */}
-                <main className="px-7 py-5 space-y-5">
+                <main className="mx-auto min-w-0 w-full max-w-screen-2xl space-y-5 px-4 py-4 sm:px-6 sm:py-5 lg:px-7">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                         <h1 className="text-xl font-semibold">Products</h1>
                         <button
                             type="button"
-                            className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
                             onClick={openAddModal}
                         >
                             <Icon className="text-lg" icon="akar-icons:plus" />
@@ -191,14 +196,15 @@ const Products = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
-                        <div className="flex flex-1 items-center gap-2 rounded-lg bg-gray-300/30">
+                        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-gray-300/30">
                             <Icon icon="lucide:search" className="ml-3 text-gray-500" width={16} height={16} />
                             <input
                                 type="search"
+                                aria-label="Cari produk"
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                                 placeholder="Cari nama atau kode produk..."
-                                className="w-full bg-transparent py-2 pr-3 text-sm outline-none"
+                                className="min-h-11 w-full min-w-0 bg-transparent py-2 pr-3 text-base outline-none"
                             />
                         </div>
                         <select
@@ -207,7 +213,8 @@ const Products = () => {
                                 setCategory(event.target.value);
                                 setPage(1);
                             }}
-                            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm outline-none focus:border-blue-600"
+                            aria-label="Filter kategori produk"
+                            className="min-h-11 max-w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600 sm:px-4"
                         >
                             <option value="">Semua kategori</option>
                             {CATEGORIES.map((item) => (

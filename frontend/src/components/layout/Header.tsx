@@ -1,27 +1,34 @@
 import { Icon } from "@iconify/react";
 
-const Header = ({ hide, handleClick }: { hide: boolean; handleClick: () => void }) => {
-    return (
-        <header className="px-4 md:px-7 py-5 gap-2 flex justify-between items-center h-fit border-b border-gray-300 sticky top-0 bg-neutral-50 font-semibold">
-            <button className="cursor-pointer" onClick={handleClick}><Icon className="text-xl" icon={hide ? "f7:sidebar-left" : "iconoir:sidebar-collapse"} /></button>
-            
-            {/* Search Bar */}
-            <div className="w-36 md:w-auto min-w-0 bg-gray-300/30 flex items-center gap-2 rounded-lg">
-                <Icon
-                    icon="lucide:search"
-                    className="text-gray-500 ml-3"
-                    width={16}
-                    height={16}
-                />
+type HeaderProps = {
+    hide: boolean;
+    mobileOpen: boolean;
+    handleClick: () => void;
+};
 
-                <input
-                    type="search"
-                    placeholder="Search"
-                    className="w-full min-w-0 py-2 pr-3 text-sm outline-none"
-                />
-            </div>
-        </header>
-    )
-}
+const Header = ({ hide, mobileOpen, handleClick }: HeaderProps) => (
+    <header className="sticky top-0 z-20 flex h-fit min-w-0 items-center gap-3 border-b border-gray-300 bg-neutral-50 px-4 py-2 font-semibold sm:px-5 md:px-7 md:py-2.5">
+        <button
+            type="button"
+            onClick={handleClick}
+            aria-controls="owner-navigation"
+            aria-expanded={mobileOpen}
+            aria-label={mobileOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-100 focus-visible:outline-2 md:hidden"
+        >
+            <Icon className="text-xl" icon={mobileOpen ? "lucide:x" : "f7:sidebar-left"} aria-hidden="true" />
+        </button>
+        <button
+            type="button"
+            onClick={handleClick}
+            aria-controls="owner-navigation"
+            aria-expanded={!hide}
+            aria-label={hide ? "Perluas navigasi" : "Ciutkan navigasi"}
+            className="hidden size-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-100 focus-visible:outline-2 md:flex"
+        >
+            <Icon className="text-xl" icon={hide ? "f7:sidebar-left" : "iconoir:sidebar-collapse"} aria-hidden="true" />
+        </button>
+    </header>
+);
 
 export default Header;

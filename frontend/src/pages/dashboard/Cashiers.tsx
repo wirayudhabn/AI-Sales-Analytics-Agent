@@ -12,6 +12,7 @@ const PAGE_SIZE = 10;
 
 const Cashiers = () => {
     const [hide, setHide] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -30,7 +31,11 @@ const Cashiers = () => {
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const handleClick = () => {
-        setHide(!hide);
+        if (window.matchMedia("(min-width: 768px)").matches) {
+            setHide((current) => !current);
+        } else {
+            setMobileNavOpen((current) => !current);
+        }
     };
 
     useEffect(() => {
@@ -136,12 +141,12 @@ const Cashiers = () => {
             header: "Aksi",
             align: "center",
             render: (row) => (
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-center gap-1">
                     <button
                         type="button"
                         onClick={() => openEditModal(row)}
                         aria-label={`Edit ${row.name}`}
-                        className="cursor-pointer rounded p-1.5 text-blue-600 hover:bg-blue-50"
+                        className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
                     >
                         <Icon icon="lucide:pencil" className="text-base" />
                     </button>
@@ -150,7 +155,7 @@ const Cashiers = () => {
                         onClick={() => void handleDelete(row)}
                         disabled={!row.is_active || deletingId === row._id}
                         aria-label={`Nonaktifkan ${row.name}`}
-                        className="cursor-pointer rounded p-1.5 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         <Icon icon="lucide:user-x" className="text-base" />
                     </button>
@@ -161,12 +166,12 @@ const Cashiers = () => {
 
     return (
         <div className="flex min-w-0">
-            <Sidebar hide={hide} page={5} />
+            <Sidebar hide={hide} mobileOpen={mobileNavOpen} onMobileNavigate={() => setMobileNavOpen(false)} page={5} />
 
             <div className="flex-1 min-w-0">
-                <Header hide={hide} handleClick={handleClick} />
+                <Header hide={hide} mobileOpen={mobileNavOpen} handleClick={handleClick} />
 
-                <main className="space-y-5 px-7 py-5">
+                <main className="mx-auto w-full max-w-screen-2xl min-w-0 space-y-5 px-4 py-4 sm:px-6 sm:py-5 lg:px-7">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h1 className="text-xl font-semibold">Manajemen Kasir</h1>
@@ -176,7 +181,7 @@ const Cashiers = () => {
                         <button
                             type="button"
                             onClick={openAddModal}
-                            className="cursor-pointer flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
                         >
                             <Icon icon="lucide:plus" className="text-base" />
                             Tambah Kasir
@@ -184,24 +189,26 @@ const Cashiers = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
-                        <div className="flex flex-1 min-w-[220px] items-center gap-2 rounded-lg border border-gray-300 bg-white px-3">
+                    <div className="flex min-h-11 min-w-0 flex-1 basis-full items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 sm:basis-60">
                             <Icon icon="lucide:search" className="text-gray-400" />
                             <input
                                 type="search"
+                                aria-label="Cari kasir"
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                                 placeholder="Cari nama atau email kasir..."
-                                className="w-full py-2 text-sm outline-none bg-transparent"
+                                className="min-h-11 w-full min-w-0 bg-transparent py-2 text-base outline-none"
                             />
                         </div>
 
                         <select
+                            aria-label="Filter status kasir"
                             value={statusFilter}
                             onChange={(event) => {
                                 setStatusFilter(event.target.value as "" | "true" | "false");
                                 setPage(1);
                             }}
-                            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+                            className="min-h-11 max-w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600"
                         >
                             <option value="">Semua status</option>
                             <option value="true">Aktif</option>
