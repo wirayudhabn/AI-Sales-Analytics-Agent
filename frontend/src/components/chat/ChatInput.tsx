@@ -1,6 +1,6 @@
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "@iconify/react";
-import { Button } from "../ui/button";
+import { IrisButton } from "./IrisChatUi";
 
 type ChatInputProps = {
     value: string;
@@ -23,7 +23,7 @@ const ChatInput = ({
     disabled = false,
     quotaBlocked = false,
     maxChars = 2000,
-    placeholder = "Tanya omzet, produk terlaris, atau insight penjualan...",
+    placeholder = "Tanya omzet, produk terlaris, atau temuan penjualan...",
 }: ChatInputProps) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const charCount = value.length;
@@ -56,10 +56,10 @@ const ChatInput = ({
     return (
         <form onSubmit={handleSubmit} className="w-full max-w-3xl">
             <div
-                className={`flex items-end gap-2 rounded-2xl border bg-white px-3.5 py-2 shadow-xs transition-colors focus-within:ring-2 ${
+                className={`flex items-end gap-2 rounded-2xl border bg-iris-surface px-4 py-2 shadow-xs transition-colors focus-within:ring-2 ${
                     isOverLimit
-                        ? "border-red-300 focus-within:border-red-400 focus-within:ring-red-100"
-                        : "border-gray-200 focus-within:border-blue-400 focus-within:ring-blue-100"
+                        ? "border-iris-danger-border focus-within:border-iris-danger focus-within:ring-iris-danger-subtle"
+                        : "border-iris-border focus-within:border-iris-primary focus-within:ring-iris-primary-subtle"
                 }`}
             >
                 <textarea
@@ -71,26 +71,26 @@ const ChatInput = ({
                     onKeyDown={handleKeyDown}
                     placeholder={
                         quotaBlocked
-                            ? "Kuota tercapai. Draf Anda tetap tersimpan hingga kuota reset."
+                            ? "Batas tercapai. Draf kamu tetap tersimpan hingga batas diatur ulang."
                             : placeholder
                     }
-                    className="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed text-gray-900 outline-none placeholder:text-gray-400 sm:text-[15px]"
+                    className="max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed text-iris-foreground outline-none placeholder:text-iris-muted"
                 />
 
                 {isStreaming ? (
-                    <Button
+                    <IrisButton
                         type="button"
                         variant="secondary"
                         size="icon"
                         onClick={onStop}
                         aria-label="Hentikan jawaban"
                         title="Hentikan jawaban"
-                        className="size-10 shrink-0 rounded-xl bg-gray-900 text-white hover:bg-gray-800"
+                        className="shrink-0 bg-iris-foreground-strong text-iris-primary-foreground hover:bg-iris-foreground"
                     >
-                        <Icon icon="lucide:square" width={16} height={16} />
-                    </Button>
+                        <Icon icon="lucide:square" width={20} height={20} />
+                    </IrisButton>
                 ) : (
-                    <Button
+                    <IrisButton
                         type="submit"
                         size="icon"
                         aria-label="Kirim pesan"
@@ -102,20 +102,22 @@ const ChatInput = ({
                                   : "Kirim pesan"
                         }
                         disabled={!canSend}
-                        className="size-10 shrink-0 rounded-xl"
+                        className="shrink-0"
                     >
-                        <Icon icon="lucide:arrow-up" width={18} height={18} />
-                    </Button>
+                        <Icon icon="lucide:arrow-up" width={20} height={20} />
+                    </IrisButton>
                 )}
             </div>
-            <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-gray-400">
+            <div className="mt-2 flex items-center justify-between gap-2 px-1 text-xs text-iris-muted">
                 <span className="hidden sm:inline">
-                    Enter untuk kirim • Shift+Enter untuk baris baru
+                    Tekan Enter untuk mengirim · Shift+Enter untuk baris baru
                 </span>
                 {(charCount >= Math.floor(maxChars * 0.75) || isOverLimit) && (
                     <span
                         className={`ml-auto tabular-nums ${
-                            isOverLimit ? "font-semibold text-red-600" : "text-gray-500"
+                            isOverLimit
+                                ? "font-semibold text-iris-danger"
+                                : "text-iris-muted"
                         }`}
                     >
                         {charCount.toLocaleString("id-ID")} / {maxChars.toLocaleString("id-ID")} karakter

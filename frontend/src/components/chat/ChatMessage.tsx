@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Icon } from "@iconify/react";
 import type { ChatMessageData } from "../../services/chat";
-import { Button } from "../ui/button";
+import { IrisButton } from "./IrisChatUi";
 import MarkdownRenderer from "./MarkdownRenderer";
 import SalesReportCard, { exportSalesReportCsv } from "./SalesReportCard";
 
@@ -29,7 +29,7 @@ const ChatMessage = ({
     if (message.role === "user") {
         return (
             <div className="flex justify-end">
-                <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-blue-600 px-4 py-2.5 text-sm leading-relaxed text-white shadow-xs sm:max-w-[75%] sm:text-[15px]">
+                <div className="max-w-[88%] rounded-2xl bg-iris-primary px-4 py-3 text-[15px] leading-relaxed text-iris-primary-foreground shadow-xs sm:max-w-[75%]">
                     <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {message.content}
                     </p>
@@ -62,7 +62,7 @@ const ChatMessage = ({
         >
             {/* Ikon Iris kecil */}
             <div
-                className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-blue-600"
+                className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-iris-primary-border bg-iris-primary-subtle text-iris-primary"
                 aria-hidden="true"
             >
                 <img src="/logo.png" alt="" className="size-4 object-contain" />
@@ -73,30 +73,29 @@ const ChatMessage = ({
                 {message.error ? (
                     <div
                         role="alert"
-                        className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50/70 p-3.5 text-sm text-red-700"
+                        className="flex flex-col gap-4 rounded-xl border border-iris-danger-border bg-iris-danger-subtle p-4 text-[15px] text-iris-danger-foreground"
                     >
                         <div className="flex items-start gap-2">
                             <Icon
                                 icon="lucide:alert-circle"
-                                width={18}
-                                height={18}
-                                className="mt-0.5 shrink-0 text-red-600"
+                                width={20}
+                                height={20}
+                                className="mt-1 shrink-0 text-iris-danger"
                             />
                             <p className="break-words [overflow-wrap:anywhere]">{message.error}</p>
                         </div>
                         {onRetry && (
                             <div>
-                                <Button
+                                <IrisButton
                                     type="button"
                                     variant="outline"
-                                    size="sm"
                                     onClick={() => onRetry(message.id)}
                                     disabled={disableActions}
-                                    className="border-red-200 bg-white text-red-700 hover:bg-red-50"
+                                    className="border-iris-danger-border bg-iris-surface text-iris-danger-foreground hover:bg-iris-danger-subtle"
                                 >
-                                    <Icon icon="lucide:rotate-cw" width={14} height={14} />
+                                    <Icon icon="lucide:rotate-cw" width={16} height={16} />
                                     <span>Coba lagi</span>
-                                </Button>
+                                </IrisButton>
                             </div>
                         )}
                     </div>
@@ -109,7 +108,7 @@ const ChatMessage = ({
                         disableFollowUp={disableActions}
                     />
                 ) : message.content.trim() !== "" ? (
-                    <div className="text-sm text-gray-800 sm:text-[15px]">
+                    <div className="text-[15px] leading-relaxed text-iris-foreground">
                         <MarkdownRenderer content={message.content} />
                     </div>
                 ) : null}
@@ -119,13 +118,13 @@ const ChatMessage = ({
                     <div
                         role="status"
                         aria-live="polite"
-                        className="inline-flex items-center gap-2 text-xs font-medium text-gray-500"
+                        className="inline-flex items-center gap-2 text-sm font-medium text-iris-muted"
                     >
                         <Icon
-                            icon="svg-spinners:3-dots-fade"
+                            icon="lucide:loader-circle"
                             width={16}
                             height={16}
-                            className="text-blue-600"
+                            className="animate-spin text-iris-primary"
                         />
                         <span>{statusText || "Iris sedang mengetik..."}</span>
                     </div>
@@ -133,53 +132,50 @@ const ChatMessage = ({
 
                 {/* Toolbar aksi: Salin, Buat ulang, Unduh CSV */}
                 {showToolbar && (
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1 pt-1">
                         {message.content.trim() !== "" && (
-                            <Button
+                            <IrisButton
                                 type="button"
                                 variant="ghost"
-                                size="sm"
                                 onClick={() => void handleCopy()}
                                 aria-label="Salin jawaban"
-                                className="h-8 px-2 text-xs text-gray-500 hover:text-gray-900"
+                                className="px-3"
                             >
                                 <Icon
                                     icon={copied ? "lucide:check" : "lucide:copy"}
-                                    width={14}
-                                    height={14}
-                                    className={copied ? "text-emerald-600" : undefined}
+                                    width={16}
+                                    height={16}
+                                    className={copied ? "text-iris-success" : undefined}
                                 />
                                 <span>{copied ? "Tersalin" : "Salin"}</span>
-                            </Button>
+                            </IrisButton>
                         )}
 
                         {onRegenerate && (
-                            <Button
+                            <IrisButton
                                 type="button"
                                 variant="ghost"
-                                size="sm"
                                 disabled={disableActions}
                                 onClick={() => onRegenerate(message.id)}
                                 aria-label="Buat ulang jawaban"
-                                className="h-8 px-2 text-xs text-gray-500 hover:text-gray-900"
+                                className="px-3"
                             >
-                                <Icon icon="lucide:refresh-cw" width={14} height={14} />
+                                <Icon icon="lucide:refresh-cw" width={16} height={16} />
                                 <span>Buat ulang</span>
-                            </Button>
+                            </IrisButton>
                         )}
 
                         {hasCsvData && message.report && (
-                            <Button
+                            <IrisButton
                                 type="button"
                                 variant="ghost"
-                                size="sm"
                                 onClick={() => exportSalesReportCsv(message.report!)}
                                 aria-label="Unduh laporan CSV"
-                                className="h-8 px-2 text-xs text-gray-500 hover:text-gray-900"
+                                className="px-3"
                             >
-                                <Icon icon="lucide:download" width={14} height={14} />
+                                <Icon icon="lucide:download" width={16} height={16} />
                                 <span>Unduh CSV</span>
-                            </Button>
+                            </IrisButton>
                         )}
                     </div>
                 )}

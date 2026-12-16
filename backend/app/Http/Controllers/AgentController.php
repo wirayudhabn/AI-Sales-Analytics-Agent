@@ -1220,7 +1220,8 @@ class AgentController extends Controller
       "1. Gunakan function tool bila membutuhkan data penjualan aktual; jangan mengarang angka.\n" .
       "2. Untuk laporan/ringkasan penjualan suatu periode, gunakan get_sales_report.\n" .
       "3. Untuk pertanyaan spesifik (jam tersibuk, margin rendah, perbandingan, tren, anomali), gunakan tool spesifik yang sesuai.\n" .
-      "4. Pertanyaan umum dijawab sebagai teks Markdown biasa tanpa format laporan.";
+      "4. Pertanyaan umum dijawab sebagai teks Markdown biasa tanpa format laporan.\n" .
+      "5. Gunakan Bahasa Indonesia sederhana dan sapa pemilik kafe dengan kata 'kamu', bukan 'Anda'.";
   }
 
   /**

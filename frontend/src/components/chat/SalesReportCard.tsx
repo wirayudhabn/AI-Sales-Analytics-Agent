@@ -11,9 +11,7 @@ import {
 } from "recharts";
 import type { SalesReportPayload, SalesReportProductRow } from "../../services/chat";
 import { formatNumber, formatRupiah } from "../../utils/format";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
+import { CardContent, CardHeader, CardTitle } from "../ui/card";
 import {
     Table,
     TableBody,
@@ -22,6 +20,7 @@ import {
     TableHeader,
     TableRow,
 } from "../ui/table";
+import { IrisBadge, IrisButton, IrisCard } from "./IrisChatUi";
 import MarkdownRenderer from "./MarkdownRenderer";
 
 type SortKey = "rank" | "product_name" | "total_qty" | "total_revenue" | "revenue_share_percentage";
@@ -34,7 +33,13 @@ type ParsedNarrative = {
     fallback: string;
 };
 
-const BAR_COLORS = ["#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#bfdbfe"];
+const BAR_COLORS = [
+    "var(--color-iris-chart-1)",
+    "var(--color-iris-chart-2)",
+    "var(--color-iris-chart-3)",
+    "var(--color-iris-chart-4)",
+    "var(--color-iris-chart-5)",
+];
 
 function parseReportNarrative(raw: string): ParsedNarrative {
     const text = raw.trim();
@@ -126,9 +131,9 @@ function ComparisonBadge({ percentage, label }: { percentage: number; label: str
     const isNegative = percentage < 0;
     const sign = isPositive ? "+" : "";
     return (
-        <Badge
-            variant={isPositive ? "positive" : isNegative ? "negative" : "secondary"}
-            className="mt-1.5 w-fit font-medium"
+        <IrisBadge
+            tone={isPositive ? "success" : isNegative ? "danger" : "neutral"}
+            className="mt-2 w-fit"
         >
             <Icon
                 icon={
@@ -138,15 +143,15 @@ function ComparisonBadge({ percentage, label }: { percentage: number; label: str
                           ? "lucide:trending-down"
                           : "lucide:minus"
                 }
-                width={12}
-                height={12}
+                width={16}
+                height={16}
                 aria-hidden="true"
             />
             <span>
                 {sign}
-                {percentage.toFixed(1)}% vs {label}
+                {percentage.toFixed(1)}% dibandingkan {label}
             </span>
-        </Badge>
+        </IrisBadge>
     );
 }
 
@@ -209,14 +214,21 @@ const SalesReportCard = ({
 
     const renderSortIcon = (key: SortKey) => {
         if (sortKey !== key) {
-            return <Icon icon="lucide:arrow-up-down" width={13} height={13} className="text-gray-400" />;
+            return (
+                <Icon
+                    icon="lucide:arrow-up-down"
+                    width={16}
+                    height={16}
+                    className="text-iris-subtle"
+                />
+            );
         }
         return (
             <Icon
                 icon={sortDir === "asc" ? "lucide:arrow-up" : "lucide:arrow-down"}
-                width={13}
-                height={13}
-                className="text-blue-600"
+                width={16}
+                height={16}
+                className="text-iris-primary"
             />
         );
     };
@@ -224,40 +236,40 @@ const SalesReportCard = ({
     return (
         <div className="w-full space-y-4">
             {/* 1. Judul, periode, dan jam data diambil */}
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-200 pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-iris-border pb-4">
                 <div>
-                    <h2 className="text-base font-bold text-gray-900 sm:text-lg">{report.title}</h2>
-                    <p className="mt-0.5 text-xs text-gray-500">
+                    <h2 className="text-base font-bold text-iris-foreground-strong sm:text-lg">{report.title}</h2>
+                    <p className="mt-1 text-xs text-iris-muted">
                         Periode: {report.period.label}
                     </p>
                 </div>
-                <Badge variant="outline" className="shrink-0 text-gray-600">
-                    <Icon icon="lucide:clock" width={12} height={12} aria-hidden="true" />
+                <IrisBadge tone="neutral" className="shrink-0">
+                    <Icon icon="lucide:clock" width={16} height={16} aria-hidden="true" />
                     <span>Diambil {report.fetched_at_label}</span>
-                </Badge>
+                </IrisBadge>
             </div>
 
             {/* 2. Kesimpulan 1-2 kalimat */}
             {parsed.summary ? (
-                <div className="rounded-lg bg-blue-50/60 px-3.5 py-2.5 text-sm text-gray-800 border border-blue-100">
+                <div className="rounded-lg border border-iris-primary-border bg-iris-primary-subtle px-4 py-3 text-[15px] text-iris-foreground">
                     <MarkdownRenderer content={parsed.summary} />
                 </div>
             ) : parsed.fallback ? (
-                <div className="text-sm text-gray-800">
+                <div className="text-[15px] text-iris-foreground">
                     <MarkdownRenderer content={parsed.fallback} />
                 </div>
             ) : isStreaming ? (
-                <p className="animate-pulse text-sm text-gray-500">Menyusun kesimpulan...</p>
+                <p className="animate-pulse text-sm text-iris-muted">Menyusun kesimpulan...</p>
             ) : null}
 
             {/* 3. Kartu KPI */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardHeader className="p-3.5 pb-1">
-                        <CardTitle className="text-xs font-medium text-gray-500">Total Omzet</CardTitle>
+                <IrisCard>
+                    <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm font-medium text-iris-muted">Total omzet</CardTitle>
                     </CardHeader>
-                    <CardContent className="p-3.5 pt-0">
-                        <p className="text-lg font-bold tabular-nums text-gray-900">
+                    <CardContent className="p-4 pt-0">
+                        <p className="text-lg font-bold tabular-nums text-iris-foreground-strong">
                             {formatRupiah(report.kpi.total_omzet)}
                         </p>
                         {report.comparison && (
@@ -267,14 +279,14 @@ const SalesReportCard = ({
                             />
                         )}
                     </CardContent>
-                </Card>
+                </IrisCard>
 
-                <Card>
-                    <CardHeader className="p-3.5 pb-1">
-                        <CardTitle className="text-xs font-medium text-gray-500">Item Terjual</CardTitle>
+                <IrisCard>
+                    <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm font-medium text-iris-muted">Item terjual</CardTitle>
                     </CardHeader>
-                    <CardContent className="p-3.5 pt-0">
-                        <p className="text-lg font-bold tabular-nums text-gray-900">
+                    <CardContent className="p-4 pt-0">
+                        <p className="text-lg font-bold tabular-nums text-iris-foreground-strong">
                             {formatNumber(report.kpi.total_qty)}
                         </p>
                         {report.comparison && (
@@ -284,14 +296,14 @@ const SalesReportCard = ({
                             />
                         )}
                     </CardContent>
-                </Card>
+                </IrisCard>
 
-                <Card>
-                    <CardHeader className="p-3.5 pb-1">
-                        <CardTitle className="text-xs font-medium text-gray-500">Jumlah Transaksi</CardTitle>
+                <IrisCard>
+                    <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm font-medium text-iris-muted">Jumlah transaksi</CardTitle>
                     </CardHeader>
-                    <CardContent className="p-3.5 pt-0">
-                        <p className="text-lg font-bold tabular-nums text-gray-900">
+                    <CardContent className="p-4 pt-0">
+                        <p className="text-lg font-bold tabular-nums text-iris-foreground-strong">
                             {formatNumber(report.kpi.total_transactions)}
                         </p>
                         {report.comparison && (
@@ -301,51 +313,53 @@ const SalesReportCard = ({
                             />
                         )}
                     </CardContent>
-                </Card>
+                </IrisCard>
 
-                <Card>
-                    <CardHeader className="p-3.5 pb-1">
-                        <CardTitle className="text-xs font-medium text-gray-500">Produk Terlaris</CardTitle>
+                <IrisCard>
+                    <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm font-medium text-iris-muted">Produk terlaris</CardTitle>
                     </CardHeader>
-                    <CardContent className="p-3.5 pt-0">
+                    <CardContent className="p-4 pt-0">
                         {report.kpi.top_product ? (
                             <>
-                                <p className="truncate text-base font-bold text-gray-900" title={report.kpi.top_product.product_name}>
+                                <p className="truncate text-base font-bold text-iris-foreground-strong" title={report.kpi.top_product.product_name}>
                                     {report.kpi.top_product.product_name}
                                 </p>
-                                <p className="mt-1 text-xs text-gray-500 tabular-nums">
+                                <p className="mt-1 text-xs text-iris-muted tabular-nums">
                                     {formatNumber(report.kpi.top_product.total_qty)} item •{" "}
                                     {formatRupiah(report.kpi.top_product.total_revenue)}
                                 </p>
                             </>
                         ) : (
-                            <p className="text-base font-semibold text-gray-400">Belum ada</p>
+                            <p className="text-base font-semibold text-iris-muted">Belum ada</p>
                         )}
                     </CardContent>
-                </Card>
+                </IrisCard>
             </div>
 
             {report.is_empty ? (
-                <Card className="border-dashed bg-gray-50/70">
+                <IrisCard className="border-dashed bg-iris-surface-muted">
                     <CardContent className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-                        <Icon icon="lucide:coffee" width={28} height={28} className="text-gray-400" />
-                        <p className="text-sm font-semibold text-gray-700">
+                        <Icon icon="lucide:coffee" width={20} height={20} className="text-iris-subtle" />
+                        <p className="text-sm font-semibold text-iris-foreground">
                             Belum ada transaksi tercatat pada periode ini
                         </p>
-                        <p className="max-w-md text-xs text-gray-500">
+                        <p className="max-w-md text-xs text-iris-muted">
                             Grafik dan tabel produk akan muncul otomatis setelah transaksi kasir masuk pada rentang tanggal yang dipilih.
                         </p>
                     </CardContent>
-                </Card>
+                </IrisCard>
             ) : (
                 <>
                     {/* 4. Bar chart horizontal top 5 produk */}
                     {chartData.length > 0 && (
-                        <Card>
+                        <IrisCard>
                             <CardHeader className="p-4 pb-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <CardTitle>Top {chartData.length} Produk Terlaris</CardTitle>
-                                    <span className="text-xs text-gray-500">Berdasarkan jumlah item terjual</span>
+                                    <CardTitle className="text-sm font-semibold text-iris-foreground-strong">
+                                        Produk terlaris ({chartData.length})
+                                    </CardTitle>
+                                    <span className="text-xs text-iris-muted">Berdasarkan jumlah item terjual</span>
                                 </div>
                             </CardHeader>
                             <CardContent className="p-4 pt-1">
@@ -361,7 +375,7 @@ const SalesReportCard = ({
                                                 allowDecimals={false}
                                                 axisLine={false}
                                                 tickLine={false}
-                                                tick={{ fill: "#6b7280", fontSize: 12 }}
+                                                tick={{ fill: "var(--color-iris-muted)", fontSize: 12 }}
                                             />
                                             <YAxis
                                                 type="category"
@@ -369,10 +383,17 @@ const SalesReportCard = ({
                                                 width={128}
                                                 axisLine={false}
                                                 tickLine={false}
-                                                tick={{ fill: "#1f2937", fontSize: 12 }}
+                                                tick={{ fill: "var(--color-iris-foreground)", fontSize: 12 }}
                                             />
                                             <Tooltip
-                                                cursor={{ fill: "#f3f4f6" }}
+                                                cursor={{ fill: "var(--color-iris-surface-hover)" }}
+                                                contentStyle={{
+                                                    backgroundColor: "var(--color-iris-surface)",
+                                                    borderColor: "var(--color-iris-border)",
+                                                    borderRadius: "0.5rem",
+                                                }}
+                                                labelStyle={{ color: "var(--color-iris-foreground-strong)" }}
+                                                itemStyle={{ color: "var(--color-iris-foreground)" }}
                                                 formatter={(value) => [
                                                     `${formatNumber(Number(value))} item`,
                                                     "Terjual",
@@ -397,107 +418,124 @@ const SalesReportCard = ({
                                     </ResponsiveContainer>
                                 </div>
                             </CardContent>
-                        </Card>
+                        </IrisCard>
                     )}
 
                     {/* 5. Tabel lengkap: angka rata kanan, format Rupiah, sortable, geser di mobile */}
                     {sortedRows.length > 0 && (
-                        <Card>
+                        <IrisCard>
                             <CardHeader className="p-4 pb-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <CardTitle>Rincian Produk Terjual</CardTitle>
-                                    <span className="text-xs font-medium text-gray-500">
+                                    <CardTitle className="text-sm font-semibold text-iris-foreground-strong">
+                                        Rincian produk terjual
+                                    </CardTitle>
+                                    <span className="text-xs font-medium text-iris-muted">
                                         {report.table_summary.scope_label}
                                     </span>
                                 </div>
                             </CardHeader>
                             <CardContent className="p-0">
-                                <Table className="min-w-[540px]">
-                                    <TableHeader>
+                                <Table className="min-w-[540px] text-[15px] text-iris-foreground">
+                                    <TableHeader className="border-iris-border bg-iris-surface-muted">
                                         <TableRow className="hover:bg-transparent">
                                             <TableHead className="w-12">
-                                                <button
+                                                <IrisButton
                                                     type="button"
+                                                    variant="ghost"
+                                                    size="sm"
                                                     onClick={() => handleSort("rank")}
                                                     aria-sort={sortKey === "rank" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                                                    className="inline-flex cursor-pointer items-center gap-1 font-semibold text-gray-600 hover:text-gray-900"
+                                                    aria-label="Urutkan berdasarkan peringkat"
+                                                    className="gap-1 px-2"
                                                 >
                                                     <span>#</span>
                                                     {renderSortIcon("rank")}
-                                                </button>
+                                                </IrisButton>
                                             </TableHead>
                                             <TableHead>
-                                                <button
+                                                <IrisButton
                                                     type="button"
+                                                    variant="ghost"
+                                                    size="sm"
                                                     onClick={() => handleSort("product_name")}
                                                     aria-sort={sortKey === "product_name" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                                                    className="inline-flex cursor-pointer items-center gap-1 font-semibold text-gray-600 hover:text-gray-900"
+                                                    aria-label="Urutkan berdasarkan produk"
+                                                    className="gap-1 px-2"
                                                 >
                                                     <span>Produk</span>
                                                     {renderSortIcon("product_name")}
-                                                </button>
+                                                </IrisButton>
                                             </TableHead>
                                             <TableHead className="text-right">
-                                                <button
+                                                <IrisButton
                                                     type="button"
+                                                    variant="ghost"
+                                                    size="sm"
                                                     onClick={() => handleSort("total_qty")}
                                                     aria-sort={sortKey === "total_qty" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                                                    className="inline-flex cursor-pointer items-center justify-end gap-1 font-semibold text-gray-600 hover:text-gray-900 ml-auto"
+                                                    aria-label="Urutkan berdasarkan jumlah terjual"
+                                                    className="ml-auto gap-1 px-2"
                                                 >
                                                     <span>Terjual</span>
                                                     {renderSortIcon("total_qty")}
-                                                </button>
+                                                </IrisButton>
                                             </TableHead>
                                             <TableHead className="text-right">
-                                                <button
+                                                <IrisButton
                                                     type="button"
+                                                    variant="ghost"
+                                                    size="sm"
                                                     onClick={() => handleSort("total_revenue")}
                                                     aria-sort={sortKey === "total_revenue" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                                                    className="inline-flex cursor-pointer items-center justify-end gap-1 font-semibold text-gray-600 hover:text-gray-900 ml-auto"
+                                                    aria-label="Urutkan berdasarkan omzet"
+                                                    className="ml-auto gap-1 px-2"
                                                 >
                                                     <span>Omzet</span>
                                                     {renderSortIcon("total_revenue")}
-                                                </button>
+                                                </IrisButton>
                                             </TableHead>
                                             <TableHead className="text-right">
-                                                <button
+                                                <IrisButton
                                                     type="button"
+                                                    variant="ghost"
+                                                    size="sm"
                                                     onClick={() => handleSort("revenue_share_percentage")}
                                                     aria-sort={sortKey === "revenue_share_percentage" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                                                    className="inline-flex cursor-pointer items-center justify-end gap-1 font-semibold text-gray-600 hover:text-gray-900 ml-auto"
+                                                    aria-label="Urutkan berdasarkan porsi omzet"
+                                                    className="ml-auto gap-1 px-2"
                                                 >
                                                     <span>Porsi</span>
                                                     {renderSortIcon("revenue_share_percentage")}
-                                                </button>
+                                                </IrisButton>
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {sortedRows.map((row) => (
-                                            <TableRow key={row.product_id}>
-                                                <TableCell className="tabular-nums text-gray-500 font-medium">
+                                            <TableRow key={row.product_id} className="border-iris-border hover:bg-iris-surface-muted">
+                                                <TableCell className="font-medium tabular-nums text-iris-muted">
                                                     {row.rank}
                                                 </TableCell>
                                                 <TableCell>
-                                                    <div className="font-semibold text-gray-900">{row.product_name}</div>
-                                                    <div className="text-xs text-gray-500">{row.category}</div>
+                                                    <div className="font-semibold text-iris-foreground-strong">{row.product_name}</div>
+                                                    <div className="text-xs text-iris-muted">{row.category}</div>
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell className="text-right tabular-nums text-iris-foreground">
                                                     {formatNumber(row.total_qty)}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums font-medium text-gray-900">
+                                                <TableCell className="text-right font-medium tabular-nums text-iris-foreground-strong">
                                                     {formatRupiah(row.total_revenue)}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums text-gray-600">
+                                                <TableCell className="text-right tabular-nums text-iris-muted">
                                                     {row.revenue_share_percentage.toFixed(1)}%
                                                 </TableCell>
                                             </TableRow>
                                         ))}
                                     </TableBody>
                                 </Table>
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50/70 px-4 py-2.5 text-xs text-gray-600">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-iris-border bg-iris-surface-muted px-4 py-3 text-xs text-iris-muted">
                                     <span>{report.table_summary.scope_label}</span>
-                                    <span className="font-semibold tabular-nums text-gray-800">
+                                    <span className="font-semibold tabular-nums text-iris-foreground">
                                         {report.table_summary.total_distinct_products >
                                         report.table_summary.listed_count
                                             ? `Subtotal ${report.table_summary.listed_count} teratas: ${formatRupiah(report.table_summary.listed_revenue_sum)} (Total periode: ${formatRupiah(report.table_summary.period_total_omzet)})`
@@ -505,7 +543,7 @@ const SalesReportCard = ({
                                     </span>
                                 </div>
                             </CardContent>
-                        </Card>
+                        </IrisCard>
                     )}
                 </>
             )}
@@ -514,51 +552,50 @@ const SalesReportCard = ({
             {(parsed.insights || parsed.actions) && (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {parsed.insights && (
-                        <Card className="bg-white">
-                            <CardHeader className="p-3.5 pb-1.5">
-                                <CardTitle className="flex items-center gap-1.5 text-sm">
-                                    <Icon icon="lucide:lightbulb" width={15} height={15} className="text-amber-500" />
-                                    <span>Insight Utama</span>
+                        <IrisCard>
+                            <CardHeader className="p-4 pb-2">
+                                <CardTitle className="flex items-center gap-2 text-sm text-iris-foreground-strong">
+                                    <Icon icon="lucide:lightbulb" width={16} height={16} className="text-iris-warning" />
+                                    <span>Temuan utama</span>
                                 </CardTitle>
                             </CardHeader>
-                            <CardContent className="p-3.5 pt-0 text-sm">
+                            <CardContent className="p-4 pt-0 text-[15px]">
                                 <MarkdownRenderer content={parsed.insights} />
                             </CardContent>
-                        </Card>
+                        </IrisCard>
                     )}
 
                     {parsed.actions && (
-                        <Card className="bg-white">
-                            <CardHeader className="p-3.5 pb-1.5">
-                                <CardTitle className="flex items-center gap-1.5 text-sm">
-                                    <Icon icon="lucide:check-circle-2" width={15} height={15} className="text-blue-600" />
-                                    <span>Saran Tindakan</span>
+                        <IrisCard>
+                            <CardHeader className="p-4 pb-2">
+                                <CardTitle className="flex items-center gap-2 text-sm text-iris-foreground-strong">
+                                    <Icon icon="lucide:check-circle-2" width={16} height={16} className="text-iris-primary" />
+                                    <span>Saran tindakan</span>
                                 </CardTitle>
                             </CardHeader>
-                            <CardContent className="p-3.5 pt-0 text-sm">
+                            <CardContent className="p-4 pt-0 text-[15px]">
                                 <MarkdownRenderer content={parsed.actions} />
                             </CardContent>
-                        </Card>
+                        </IrisCard>
                     )}
                 </div>
             )}
 
             {/* 7. Chip pertanyaan lanjutan */}
             {report.follow_up_prompts.length > 0 && onFollowUp && (
-                <div className="flex flex-wrap items-center gap-2 pt-1" role="group" aria-label="Pertanyaan lanjutan">
+                <div className="flex flex-wrap items-center gap-2 pt-2" role="group" aria-label="Pertanyaan lanjutan">
                     {report.follow_up_prompts.map((prompt) => (
-                        <Button
+                        <IrisButton
                             key={prompt}
                             type="button"
                             variant="outline"
-                            size="sm"
                             disabled={disableFollowUp}
                             onClick={() => onFollowUp(prompt)}
-                            className="rounded-full text-xs font-medium text-gray-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-700"
+                            className="gap-2 border-iris-border px-3 font-medium"
                         >
                             <span>{prompt}</span>
-                            <Icon icon="lucide:arrow-up-right" width={12} height={12} aria-hidden="true" />
-                        </Button>
+                            <Icon icon="lucide:arrow-up-right" width={16} height={16} aria-hidden="true" />
+                        </IrisButton>
                     ))}
                 </div>
             )}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 type DialogProps = {
     open: boolean;
@@ -8,6 +8,7 @@ type DialogProps = {
     className?: string;
     placement?: "center" | "bottom";
     closeOnBackdrop?: boolean;
+    backdropStyle?: CSSProperties;
 };
 
 const FOCUSABLE = [
@@ -27,6 +28,7 @@ const Dialog = ({
     className = "",
     placement = "center",
     closeOnBackdrop = true,
+    backdropStyle,
 }: DialogProps) => {
     const panelRef = useRef<HTMLDivElement>(null);
     const onCloseRef = useRef(onClose);
@@ -92,9 +94,10 @@ const Dialog = ({
 
     return (
         <div
-            className={`fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-black/40 p-2 sm:p-4 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pt-[calc(1rem+env(safe-area-inset-top))] sm:pb-[calc(1rem+env(safe-area-inset-bottom))] ${
+            className={`fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-dialog-backdrop p-2 sm:p-4 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pt-[calc(1rem+env(safe-area-inset-top))] sm:pb-[calc(1rem+env(safe-area-inset-bottom))] ${
                 placement === "bottom" ? "items-end justify-center" : "items-center justify-center"
             }`}
+            style={backdropStyle}
             onClick={(event) => {
                 if (closeOnBackdrop && event.target === event.currentTarget) onCloseRef.current();
             }}

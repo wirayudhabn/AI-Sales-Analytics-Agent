@@ -1,24 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import Dialog from "../layout/Dialog";
-import { Button } from "../ui/button";
+import { IrisButton } from "./IrisChatUi";
 import type { AiQuotaStatus } from "../../services/chat";
 import { formatUsagePercentage, getQuotaNotice } from "../../utils/quotaUi.js";
 
 type QuotaUsageBarProps = {
     quota: AiQuotaStatus | null;
+    loadError?: boolean;
+    onRetry?: () => Promise<AiQuotaStatus | null>;
 };
 
 function getUsageColor(percentage: number): string {
-    if (percentage >= 100) return "text-red-600";
-    if (percentage >= 80) return "text-amber-600";
-    return "text-blue-600";
+    if (percentage >= 100) return "text-iris-danger";
+    if (percentage >= 80) return "text-iris-warning";
+    return "text-iris-primary";
 }
 
 function getBarColor(percentage: number): string {
-    if (percentage >= 100) return "bg-red-600";
-    if (percentage >= 80) return "bg-amber-500";
-    return "bg-blue-600";
+    if (percentage >= 100) return "bg-iris-danger";
+    if (percentage >= 80) return "bg-iris-warning";
+    return "bg-iris-primary";
 }
 
 function clockLabel(label: string): string {
@@ -35,26 +37,29 @@ function QuotaPanelContent({
     const percentage = Math.min(100, Math.max(0, quota.daily.percentage));
 
     return (
-        <section className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-xl">
+        <section
+            id="iris-quota-panel"
+            className="space-y-4 rounded-xl border border-iris-border bg-iris-surface p-4 shadow-xl"
+        >
             <div className="flex items-center justify-between gap-3">
-                <h2 id="iris-quota-title" className="text-base font-bold text-gray-900">
+                <h2 id="iris-quota-title" className="text-base font-bold text-iris-foreground-strong">
                     Batas penggunaan
                 </h2>
-                <Button
+                <IrisButton
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={onClose}
                     aria-label="Tutup batas penggunaan"
-                    className="size-11 shrink-0"
+                    className="shrink-0"
                 >
-                    <Icon icon="lucide:x" width={18} height={18} aria-hidden="true" />
-                </Button>
+                    <Icon icon="lucide:x" width={20} height={20} aria-hidden="true" />
+                </IrisButton>
             </div>
 
             <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-semibold text-gray-800">Hari ini</span>
+                    <span className="font-semibold text-iris-foreground">Hari ini</span>
                     <span className={`shrink-0 font-semibold tabular-nums ${getUsageColor(percentage)}`}>
                         {formatUsagePercentage(percentage)} terpakai
                     </span>
@@ -65,14 +70,14 @@ function QuotaPanelContent({
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={percentage}
-                    className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200"
+                    className="h-1.5 w-full overflow-hidden rounded-full bg-iris-surface-hover"
                 >
                     <div
                         className={`h-full rounded-full transition-[width] duration-300 ${getBarColor(percentage)}`}
                         style={{ width: `${percentage}%` }}
                     />
                 </div>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-iris-muted">
                     Diperbarui pukul {clockLabel(quota.daily.reset_label)}
                 </p>
             </div>
@@ -80,11 +85,12 @@ function QuotaPanelContent({
     );
 }
 
-const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
+const QuotaUsageBar = ({ quota, loadError = false, onRetry }: QuotaUsageBarProps) => {
     const [open, setOpen] = useState(false);
     const [isMobile, setIsMobile] = useState(() =>
         window.matchMedia("(max-width: 767px)").matches,
     );
+    const [isRetrying, setIsRetrying] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
 
@@ -101,6 +107,9 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
     useEffect(() => {
         if (!open || isMobile) return;
 
+        const frame = window.requestAnimationFrame(() => {
+            panelRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+        });
         const closeOnOutsideClick = (event: PointerEvent) => {
             const target = event.target;
             if (
@@ -121,16 +130,53 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
         document.addEventListener("pointerdown", closeOnOutsideClick);
         document.addEventListener("keydown", closeOnEscape);
         return () => {
+            window.cancelAnimationFrame(frame);
             document.removeEventListener("pointerdown", closeOnOutsideClick);
             document.removeEventListener("keydown", closeOnEscape);
         };
     }, [open, isMobile]);
 
-    if (!quota) return null;
+    if (!quota) {
+        const retryLoad = async () => {
+            if (!loadError || !onRetry || isRetrying) return;
+            setIsRetrying(true);
+            try {
+                await onRetry();
+            } finally {
+                setIsRetrying(false);
+            }
+        };
+        const label = loadError
+            ? "Batas penggunaan gagal dimuat. Ketuk untuk mencoba lagi."
+            : "Memuat batas penggunaan";
+        return (
+            <IrisButton
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={!loadError || !onRetry || isRetrying}
+                onClick={() => void retryLoad()}
+                aria-label={isRetrying ? "Memuat batas penggunaan" : label}
+                title={isRetrying ? "Memuat batas penggunaan" : label}
+            >
+                <Icon
+                    icon={loadError && !isRetrying ? "lucide:rotate-cw" : "lucide:loader-circle"}
+                    width={20}
+                    height={20}
+                    className={isRetrying ? "animate-spin text-iris-primary" : "text-iris-muted"}
+                    aria-hidden="true"
+                />
+            </IrisButton>
+        );
+    }
 
     const percentage = Math.min(100, Math.max(0, quota.daily.percentage));
     const ringColor =
-        percentage >= 100 ? "#dc2626" : percentage >= 80 ? "#d97706" : "#2563eb";
+        percentage >= 100
+            ? "var(--color-iris-danger)"
+            : percentage >= 80
+              ? "var(--color-iris-warning)"
+              : "var(--color-iris-primary)";
     const closePanel = () => {
         setOpen(false);
         if (!isMobile) triggerRef.current?.focus();
@@ -138,18 +184,18 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
 
     return (
         <div className="relative flex shrink-0 items-center">
-            <Button
+            <IrisButton
                 ref={triggerRef}
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={`Batas penggunaan hari ini: ${formatUsagePercentage(percentage)} terpakai`}
+                aria-label={`Batas penggunaan hari ini: ${formatUsagePercentage(percentage)} terpakai${loadError ? ". Gagal diperbarui." : ""}`}
                 aria-haspopup="dialog"
                 aria-expanded={open}
-                aria-controls={open ? "iris-quota-title" : undefined}
-                title="Batas penggunaan"
+                aria-controls={open ? "iris-quota-panel" : undefined}
+                title={loadError ? "Batas penggunaan (data terakhir; gagal diperbarui)" : "Batas penggunaan"}
                 onClick={() => setOpen((current) => !current)}
-                className="size-11 rounded-full p-0"
+                className="rounded-full p-0"
             >
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 -rotate-90">
                     <circle
@@ -157,7 +203,7 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
                         cy="12"
                         r="9"
                         fill="none"
-                        stroke="#e5e7eb"
+                        stroke="var(--color-iris-border)"
                         strokeWidth="3"
                     />
                     <circle
@@ -171,7 +217,7 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
                         strokeDasharray={`${(percentage / 100) * 56.55} 56.55`}
                     />
                 </svg>
-            </Button>
+            </IrisButton>
 
             {isMobile ? (
                 <Dialog
@@ -179,6 +225,7 @@ const QuotaUsageBar = ({ quota }: QuotaUsageBarProps) => {
                     onClose={closePanel}
                     labelledBy="iris-quota-title"
                     placement="bottom"
+                    backdropStyle={{ backgroundColor: "var(--color-iris-backdrop)" }}
                     className="w-full max-w-md"
                 >
                     <QuotaPanelContent quota={quota} onClose={closePanel} />
@@ -209,29 +256,29 @@ export function QuotaAlert({ quota }: QuotaUsageBarProps) {
             role={notice.blocked ? "alert" : "status"}
             className={`mb-2 flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
                 notice.blocked
-                    ? "border-red-200 bg-red-50 text-red-800"
-                    : "border-amber-200 bg-amber-50 text-amber-900"
+                    ? "border-iris-danger-border bg-iris-danger-subtle text-iris-danger-foreground"
+                    : "border-iris-warning-border bg-iris-warning-subtle text-iris-warning-foreground"
             }`}
         >
             <Icon
                 icon={notice.blocked ? "lucide:ban" : "lucide:triangle-alert"}
-                width={15}
-                height={15}
+                width={16}
+                height={16}
                 className="shrink-0"
                 aria-hidden="true"
             />
             <span className="min-w-0 flex-1 break-words">{notice.message}</span>
             {notice.dismissible && (
-                <Button
+                <IrisButton
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={() => setDismissedKey(notice.key)}
                     aria-label="Tutup peringatan penggunaan"
-                    className="size-8 shrink-0 rounded-md"
+                    className="shrink-0"
                 >
-                    <Icon icon="lucide:x" width={14} height={14} aria-hidden="true" />
-                </Button>
+                    <Icon icon="lucide:x" width={16} height={16} aria-hidden="true" />
+                </IrisButton>
             )}
         </div>
     );

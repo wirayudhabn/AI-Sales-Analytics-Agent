@@ -5,6 +5,39 @@
   --font-sans: "Quicksand", ui-sans-serif, system-ui, sans-serif;
   --color-foreground: #1f2937;
   --color-background: #fafafa;
+  --color-iris-surface: #ffffff;
+  --color-iris-surface-muted: #f9fafb;
+  --color-iris-surface-hover: #f3f4f6;
+  --color-iris-border: #e5e7eb;
+  --color-iris-border-strong: #d1d5db;
+  --color-iris-foreground: #1f2937;
+  --color-iris-foreground-strong: #111827;
+  --color-iris-muted: #6b7280;
+  --color-iris-subtle: #9ca3af;
+  --color-iris-primary: #2563eb;
+  --color-iris-primary-hover: #1d4ed8;
+  --color-iris-primary-subtle: #eff6ff;
+  --color-iris-primary-border: #bfdbfe;
+  --color-iris-primary-foreground: #ffffff;
+  --color-iris-warning: #d97706;
+  --color-iris-warning-subtle: #fffbeb;
+  --color-iris-warning-border: #fde68a;
+  --color-iris-warning-foreground: #92400e;
+  --color-iris-danger: #dc2626;
+  --color-iris-danger-hover: #b91c1c;
+  --color-iris-danger-subtle: #fef2f2;
+  --color-iris-danger-border: #fecaca;
+  --color-iris-danger-foreground: #991b1b;
+  --color-iris-success: #047857;
+  --color-iris-success-subtle: #ecfdf5;
+  --color-iris-success-border: #a7f3d0;
+  --color-iris-backdrop: rgb(0 0 0 / 40%);
+  --color-dialog-backdrop: rgb(0 0 0 / 40%);
+  --color-iris-chart-1: #2563eb;
+  --color-iris-chart-2: #3b82f6;
+  --color-iris-chart-3: #60a5fa;
+  --color-iris-chart-4: #93c5fd;
+  --color-iris-chart-5: #bfdbfe;
 }
 
 @layer base {
@@ -35,7 +68,7 @@ textarea {
 }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--color-iris-primary);
   outline-offset: 2px;
 }
 
