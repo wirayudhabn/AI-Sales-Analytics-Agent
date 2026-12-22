@@ -38,6 +38,13 @@ const PAYMENT_MAP: Record<PaymentMethod, "tunai" | "qris" | "transfer"> = {
     Transfer: "transfer",
 };
 
+const createOfflineId = (): string => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return `offline-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 interface Receipt {
     number: string;
     date: string;
@@ -414,7 +421,7 @@ const Cashier = () => {
         setSubmitting(true);
         setSubmitError("");
 
-        const offlineId = crypto.randomUUID();
+        const offlineId = createOfflineId();
         const transactionTime = new Date().toISOString();
 
         if (!navigator.onLine) {
