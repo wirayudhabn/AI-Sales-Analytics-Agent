@@ -13,7 +13,8 @@ function AnimatedRoutes() {
         <Route index element={<ProtectedRoute allow={["owner"]}><Overview /></ProtectedRoute>} />
         <Route path="/products" element={<ProtectedRoute allow={["owner"]}><Products /></ProtectedRoute>} />
         <Route path="/orders" element={<ProtectedRoute allow={["owner"]}><Orders /></ProtectedRoute>} />
-        <Route path="/iris-ai" element={<ProtectedRoute allow={["owner"]}><IrisAI /></ProtectedRoute>} />
+        <Route path="/ai-assistant" element={<ProtectedRoute allow={["owner"]}><IrisAI /></ProtectedRoute>} />
+        <Route path="/iris-ai" element={<Navigate to="/ai-assistant" replace />} />
         <Route path="/cashiers" element={<ProtectedRoute allow={["owner"]}><Cashiers /></ProtectedRoute>} />
 
         {/* Auth */}

@@ -57,10 +57,10 @@ const ChatMessage = ({
 
     return (
         <article
-            aria-label="Jawaban Iris"
+            aria-label="Jawaban asisten analitik"
             className="flex w-full max-w-3xl items-start gap-3"
         >
-            {/* Ikon Iris kecil */}
+            {/* Ikon asisten analitik */}
             <div
                 className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-full border border-iris-primary-border bg-iris-primary-subtle text-iris-primary"
                 aria-hidden="true"
@@ -126,7 +126,7 @@ const ChatMessage = ({
                             height={16}
                             className="animate-spin text-iris-primary"
                         />
-                        <span>{statusText || "Iris sedang mengetik..."}</span>
+                        <span>{statusText || "Asisten analitik sedang mengetik..."}</span>
                     </div>
                 )}
 

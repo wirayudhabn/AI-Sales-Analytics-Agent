@@ -24,7 +24,7 @@
 
 ## Tentang Project
 
-**AI Sales Analytics Agent** adalah aplikasi full-stack untuk mengelola penjualan, produk, kasir, dan insight bisnis dalam satu platform. Project ini menggabungkan POS berbasis web, dashboard analytics, sinkronisasi offline, serta **Iris AI**—assistant yang membantu pemilik bisnis memahami performa penjualan melalui percakapan alami.
+**AI Sales Analytics Agent** adalah aplikasi full-stack untuk mengelola penjualan, produk, kasir, dan insight bisnis dalam satu platform. Project ini menggabungkan POS berbasis web, dashboard analytics, sinkronisasi offline, serta **asisten AI analitik** yang membantu pemilik bisnis memahami performa penjualan melalui percakapan alami.
 
 Project ini dibangun sebagai aplikasi monorepo dengan dua bagian utama:
 
@@ -48,7 +48,7 @@ Project ini dibangun sebagai aplikasi monorepo dengan dua bagian utama:
 - Tren penjualan dan jam tersibuk
 - Perbandingan periode serta deteksi anomali
 
-### 🤖 Iris AI Assistant
+### 🤖 Asisten AI Analitik
 - Chat dengan konteks data penjualan
 - Streaming response dan riwayat percakapan
 - Manajemen sesi chat
@@ -107,7 +107,7 @@ AI-Sales-Analytics-Agent/
 - Node.js `20` atau lebih baru
 - npm
 - MongoDB aktif secara lokal atau remote
-- API key DeepSeek untuk fitur Iris AI
+- API key DeepSeek untuk fitur asisten AI analitik
 
 ### 1. Clone Repository
 
@@ -196,7 +196,7 @@ API tersedia di prefix `/api/v1`. Endpoint utama meliputi:
 | Products | `GET/POST /products`, `PUT/POST/DELETE /products/{id}` |
 | Orders | `GET /orders`, `POST /pos/orders`, `GET /pos/orders/today` |
 | Analytics | `GET /analytics/{summary,best-selling,low-margin,sales-by-category,trend,peak-hours,compare,anomalies}` |
-| Iris AI | `GET /agent/quota`, `POST /agent/chat`, `POST /agent/chat/stream`, `GET /agent/history`, `GET /agent/sessions` |
+| Asisten AI Analitik | `GET /agent/quota`, `POST /agent/chat`, `POST /agent/chat/stream`, `GET /agent/history`, `GET /agent/sessions` |
 | Cashiers | `GET/POST /users/cashiers`, `PUT/DELETE /users/cashiers/{id}` |
 
 Endpoint protected membutuhkan JWT pada header:

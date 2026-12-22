@@ -149,7 +149,7 @@ const IrisAI = () => {
             setQuotaLoadError(false);
             return status;
         } catch (error) {
-            console.error("Gagal memuat status kuota Iris AI.", error);
+            console.error("Gagal memuat status kuota asisten analitik.", error);
             setQuotaLoadError(true);
             return null;
         }

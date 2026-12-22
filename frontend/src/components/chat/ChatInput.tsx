@@ -65,7 +65,7 @@ const ChatInput = ({
                 <textarea
                     ref={textareaRef}
                     rows={1}
-                    aria-label="Pesan untuk Iris"
+                    aria-label="Pesan untuk asisten analitik"
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={handleKeyDown}

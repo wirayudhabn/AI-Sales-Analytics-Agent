@@ -93,7 +93,7 @@ const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => 
         { to: "/", label: "Overview", icon: "boxicons:grid-column-left" },
         { to: "/products", label: "Products", icon: "akar-icons:shipping-box-01" },
         { to: "/orders", label: "Orders", icon: "icon-park-outline:transaction-order" },
-        { to: "/iris-ai", label: "AI Chat", icon: "mage:robot-happy" },
+        { to: "/ai-assistant", label: "AI Chat", icon: "mage:robot-happy" },
         { to: "/cashiers", label: "Kasir", icon: "lucide:users" },
     ];
 
