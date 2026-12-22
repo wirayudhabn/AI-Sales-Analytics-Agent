@@ -122,14 +122,9 @@ const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => 
                         to="/"
                         onClick={onMobileNavigate}
                         className="flex min-w-0 items-center gap-2"
-                        aria-label="Iris - Beranda"
+                        aria-label="Beranda"
                     >
                         <img src="/logo.png" alt="" className="size-7 shrink-0 object-contain" />
-                        <span
-                            className={`${isIrisPage ? "text-iris-primary" : "text-blue-600"} ${hide ? "md:hidden" : ""}`}
-                        >
-                            Iris
-                        </span>
                     </Link>
                     <button
                         type="button"
