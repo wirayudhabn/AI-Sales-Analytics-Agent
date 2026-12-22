@@ -89,21 +89,13 @@ const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => 
         }
     };
 
-    const links = isIrisPage
-        ? [
-              { to: "/", label: "Ringkasan", icon: "lucide:layout-dashboard" },
-              { to: "/products", label: "Produk", icon: "lucide:package" },
-              { to: "/orders", label: "Pesanan", icon: "lucide:receipt" },
-              { to: "/iris-ai", label: "Iris AI", icon: "lucide:bot" },
-              { to: "/cashiers", label: "Kasir", icon: "lucide:users" },
-          ]
-        : [
-              { to: "/", label: "Overview", icon: "boxicons:grid-column-left" },
-              { to: "/products", label: "Products", icon: "akar-icons:shipping-box-01" },
-              { to: "/orders", label: "Orders", icon: "icon-park-outline:transaction-order" },
-              { to: "/iris-ai", label: "Iris AI", icon: "mage:robot-happy" },
-              { to: "/cashiers", label: "Kasir", icon: "lucide:users" },
-          ];
+    const links = [
+        { to: "/", label: "Overview", icon: "boxicons:grid-column-left" },
+        { to: "/products", label: "Products", icon: "akar-icons:shipping-box-01" },
+        { to: "/orders", label: "Orders", icon: "icon-park-outline:transaction-order" },
+        { to: "/iris-ai", label: "AI Chat", icon: "mage:robot-happy" },
+        { to: "/cashiers", label: "Kasir", icon: "lucide:users" },
+    ];
 
     return (
         <>
