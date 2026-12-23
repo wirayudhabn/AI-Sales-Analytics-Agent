@@ -7,6 +7,7 @@ use App\Models\Product;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 class PosOrderController extends Controller
 {
@@ -67,8 +68,11 @@ class PosOrderController extends Controller
 
     // Validasi transaction_time tidak boleh di masa depan secara tidak wajar (> 5 menit)
     $txTimeInput = $request->input('transaction_time');
-    $txTime = $txTimeInput ? Carbon::parse($txTimeInput) : Carbon::now();
-    if ($txTime->greaterThan(Carbon::now()->addMinutes(5))) {
+    $timezone = (string) config('app.timezone', 'Asia/Makassar');
+    $txTime = $txTimeInput
+      ? Carbon::parse($txTimeInput)->setTimezone($timezone)
+      : Carbon::now($timezone);
+    if ($txTime->greaterThan(Carbon::now($timezone)->addMinutes(5))) {
       return response()->json([
         'success' => false,
         'message' => 'Validasi gagal',
@@ -153,7 +157,7 @@ class PosOrderController extends Controller
     }
 
     // Generate transaction_id format: TRX-YYYYMMDD-XXXXXX (suffix acak unik)
-    $datePrefix = $txTime->format('Ymd');
+    $datePrefix = $this->transactionDatePrefix($txTime);
     do {
       $suffix = strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
       $transactionId = "TRX-{$datePrefix}-{$suffix}";
@@ -173,7 +177,21 @@ class PosOrderController extends Controller
       $orderData['offline_id'] = $offlineId;
     }
 
-    $order = Order::create($orderData);
+    try {
+      $order = Order::create($orderData);
+    } catch (Throwable $exception) {
+      if (!empty($offlineId) && $this->isDuplicateKeyException($exception)) {
+        $existingOrder = Order::where('offline_id', $offlineId)->first();
+        if ($existingOrder) {
+          return response()->json([
+            'message' => 'Transaksi sudah tersinkronisasi sebelumnya',
+            'data' => $this->formatOrderResponse($existingOrder),
+          ], 200);
+        }
+      }
+
+      throw $exception;
+    }
 
     return response()->json([
       'message' => 'Transaksi berhasil dibuat',
@@ -234,5 +252,25 @@ class PosOrderController extends Controller
       'transaction_time' => $order->transaction_time ? $order->transaction_time->toISOString() : null,
       'createdAt' => $order->createdAt ? $order->createdAt->toISOString() : null,
     ];
+  }
+
+  private function isDuplicateKeyException(Throwable $exception): bool
+  {
+    if ((int) $exception->getCode() === 11000
+      || preg_match('/(?:E)?11000|duplicate\s+key/i', $exception->getMessage())) {
+      return true;
+    }
+
+    $previous = $exception->getPrevious();
+    return $previous instanceof Throwable
+      ? $this->isDuplicateKeyException($previous)
+      : false;
+  }
+
+  private function transactionDatePrefix(Carbon $transactionTime): string
+  {
+    $timezone = (string) config('app.timezone', 'Asia/Makassar');
+
+    return $transactionTime->copy()->setTimezone($timezone)->format('Ymd');
   }
 }

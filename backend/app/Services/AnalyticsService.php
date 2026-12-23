@@ -14,8 +14,9 @@ class AnalyticsService
    */
   public function dateRangeToUtc(string $startDate, string $endDate): array
   {
-    $start = Carbon::createFromFormat('Y-m-d', $startDate)->startOfDay()->utc();
-    $end = Carbon::createFromFormat('Y-m-d', $endDate)->endOfDay()->utc();
+    $timezone = (string) config('app.timezone', 'Asia/Makassar');
+    $start = Carbon::createFromFormat('Y-m-d', $startDate, $timezone)->startOfDay()->utc();
+    $end = Carbon::createFromFormat('Y-m-d', $endDate, $timezone)->endOfDay()->utc();
 
     return [
       new UTCDateTime($start->getTimestampMs()),
