@@ -14,7 +14,7 @@ import { getValidatorOrders, validateOrderDeletion } from "../../services/orders
 import type { Order, Pagination } from "../../services/types";
 import { formatDate, formatRupiah, todayISO } from "../../utils/format";
 
-type StatusFilter = "all" | "pending" | "approved" | "rejected" | "active";
+type StatusFilter = "pending" | "approved" | "rejected" | "all_requests";
 
 const PAGE_SIZE = 10;
 
@@ -55,7 +55,7 @@ const ValidatorOrders = () => {
     const [endDate, setEndDate] = useState(() => todayISO());
     const [draftStart, setDraftStart] = useState(() => todayISO());
     const [draftEnd, setDraftEnd] = useState(() => todayISO());
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
 
     const [orders, setOrders] = useState<Order[]>([]);
     const [pagination, setPagination] = useState<Pagination | null>(null);
@@ -126,7 +126,7 @@ const ValidatorOrders = () => {
         setDraftEnd(today);
         setStartDate(today);
         setEndDate(today);
-        setStatusFilter("all");
+        setStatusFilter("pending");
         setPage(1);
     };
 
@@ -268,11 +268,10 @@ const ValidatorOrders = () => {
                                 }}
                                 className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
                             >
-                                <option value="all">Semua</option>
                                 <option value="pending">Menunggu Validasi</option>
                                 <option value="approved">Disetujui Hapus</option>
                                 <option value="rejected">Ditolak</option>
-                                <option value="active">Aktif</option>
+                                <option value="all_requests">Semua Pengajuan Hapus</option>
                             </select>
                         </div>
                         <button
@@ -299,7 +298,7 @@ const ValidatorOrders = () => {
                         ) : error ? (
                             <ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} />
                         ) : orders.length === 0 ? (
-                            <EmptyState message="Tidak ada transaksi yang sesuai filter." />
+                            <EmptyState message="Tidak ada pengajuan hapus transaksi pada rentang tanggal ini." />
                         ) : (
                             <>
                                 <Table
@@ -342,12 +341,13 @@ const ValidatorOrders = () => {
                 <Dialog
                     open={Boolean(selectedOrder)}
                     onClose={() => setSelectedOrder(null)}
-                    title={`Validasi ${selectedOrder.transaction_id}`}
+                    labelledBy="validator-dialog-title"
+                    className="w-full max-w-lg"
                 >
                     <div className="space-y-4">
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <h2 className="text-lg font-semibold">
+                                <h2 id="validator-dialog-title" className="text-lg font-semibold">
                                     Validasi Order #{selectedOrder.transaction_id}
                                 </h2>
                                 <p className="text-xs text-gray-500">

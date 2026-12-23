@@ -12,7 +12,7 @@ export type OrderQuery = {
     limit?: number;
     start_date?: string;
     end_date?: string;
-    deletion_status?: "all" | "pending" | "approved" | "rejected" | "active";
+    deletion_status?: "all" | "all_requests" | "pending" | "approved" | "rejected" | "active";
 };
 
 export type CashierClosingQuery = {

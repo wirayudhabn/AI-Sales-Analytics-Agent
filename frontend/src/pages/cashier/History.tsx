@@ -4,6 +4,7 @@ import { Dialog, EmptyState, ErrorState, LoadingState, SidebarCashier, Table } f
 import type { TableColumn } from "../../components";
 import { db, type PendingOrder } from "../../db/offlineDb";
 import { getTodayOrders, requestDeleteOrder } from "../../services/orders";
+import { useAuth } from "../../context/AuthContext";
 import { toApiError } from "../../services/api";
 import type { Order } from "../../services/types";
 import { formatDate, formatRupiah } from "../../utils/format";
@@ -107,6 +108,7 @@ function pendingToOrder(pending: PendingOrder): Order {
 }
 
 const History = () => {
+    const { user } = useAuth();
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -127,7 +129,11 @@ const History = () => {
 
             let localPending: PendingOrder[] = [];
             try {
-                localPending = await db.pendingOrders.toArray();
+                const allPending = await db.pendingOrders.toArray();
+                localPending = allPending.filter((p) => {
+                    const pendingCashierId = (p as PendingOrder & { cashier_id?: string }).cashier_id;
+                    return !pendingCashierId || !user?._id || pendingCashierId === user._id;
+                });
             } catch {
                 localPending = [];
             }

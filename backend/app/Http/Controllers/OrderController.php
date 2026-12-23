@@ -30,7 +30,7 @@ class OrderController extends Controller
     $validator = Validator::make($request->query(), [
       'start_date'      => 'nullable|date_format:Y-m-d',
       'end_date'        => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
-      'deletion_status' => 'nullable|in:all,pending,approved,rejected,active',
+      'deletion_status' => 'nullable|in:all,all_requests,pending,approved,rejected,active',
       'page'            => 'nullable|integer|min:1',
       'limit'           => 'nullable|integer|min:1|max:100',
     ], [
@@ -81,6 +81,8 @@ class OrderController extends Controller
         $q->whereNull('deletion_status')
           ->orWhere('deletion_status', '!=', 'approved');
       });
+    } elseif ($deletionStatus === 'all_requests') {
+      $query->whereIn('deletion_status', ['pending', 'approved', 'rejected']);
     } elseif (in_array($deletionStatus, ['pending', 'approved', 'rejected'])) {
       $query->where('deletion_status', $deletionStatus);
     }

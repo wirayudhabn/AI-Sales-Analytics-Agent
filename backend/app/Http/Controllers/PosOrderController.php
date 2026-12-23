@@ -220,6 +220,7 @@ class PosOrderController extends Controller
     $endOfDay = Carbon::today()->endOfDay();
 
     $orders = Order::where('source', 'pos')
+      ->where('cashier_id', (string) $user->getKey())
       ->whereBetween('transaction_time', [$startOfDay, $endOfDay])
       ->orderBy('transaction_time', 'asc')
       ->get();
