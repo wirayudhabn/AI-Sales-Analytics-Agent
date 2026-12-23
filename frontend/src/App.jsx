@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Cashier, Cashiers, History, IrisAI, Login, Orders, Overview, Products } from './pages';
+import { Cashier, CashierClosing, Cashiers, History, IrisAI, Login, Orders, Overview, Products, ValidatorOrders } from './pages';
 import { ProtectedRoute } from './components';
 import { AuthProvider } from './context/AuthContext';
 
@@ -16,6 +16,8 @@ function AnimatedRoutes() {
         <Route path="/ai-assistant" element={<ProtectedRoute allow={["owner"]}><IrisAI /></ProtectedRoute>} />
         <Route path="/iris-ai" element={<Navigate to="/ai-assistant" replace />} />
         <Route path="/cashiers" element={<ProtectedRoute allow={["owner"]}><Cashiers /></ProtectedRoute>} />
+        <Route path="/cashier-closing" element={<ProtectedRoute allow={["owner", "validator"]}><CashierClosing /></ProtectedRoute>} />
+        <Route path="/validator" element={<ProtectedRoute allow={["owner", "validator"]}><ValidatorOrders /></ProtectedRoute>} />
 
         {/* Auth */}
         <Route path="/login" element={<Login />} />

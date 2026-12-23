@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -168,6 +169,7 @@ class PosOrderController extends Controller
       'transaction_id' => $transactionId,
       'source' => 'pos',
       'cashier_id' => (string) $user->_id,
+      'cashier_name' => $user->name,
       'items' => $processedItems,
       'total' => $totalAmount,
       'payment_method' => $request->input('payment_method'),
@@ -222,36 +224,157 @@ class PosOrderController extends Controller
       ->orderBy('transaction_time', 'asc')
       ->get();
 
-    $totalOmzet = $orders->sum('total');
+    $cashierNames = $this->resolveCashierNames($orders);
+    $activeOrders = $orders->filter(fn ($order) => ($order->deletion_status ?? null) !== 'approved');
 
-    $formattedOrders = $orders->map(function ($order) {
-      return $this->formatOrderResponse($order);
+    $totalOmzet = $activeOrders->sum('total');
+
+    $formattedOrders = $orders->map(function ($order) use ($cashierNames) {
+      return $this->formatOrderResponse($order, $cashierNames);
     })->values();
 
     return response()->json([
       'date' => Carbon::today()->format('Y-m-d'),
-      'total_transactions' => $orders->count(),
+      'total_transactions' => $activeOrders->count(),
       'total_omzet' => $totalOmzet,
       'data' => $formattedOrders,
     ], 200);
   }
 
   /**
+   * POST /api/v1/pos/orders/{id}/request-delete
+   * Kasir mengajukan hapus transaksi (soft delete approval)
+   */
+  public function requestDelete(Request $request, string $id)
+  {
+    $user = auth()->user();
+
+    if (!$user || !in_array($user->role, ['cashier', 'owner'])) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Akses ditolak. Hanya role cashier dan owner yang diizinkan.',
+      ], 403);
+    }
+
+    $validator = Validator::make($request->all(), [
+      'reason' => 'required|string|min:5|max:500',
+    ], [
+      'reason.required' => 'Alasan penghapusan wajib diisi',
+      'reason.min' => 'Alasan penghapusan minimal 5 karakter',
+      'reason.max' => 'Alasan penghapusan maksimal 500 karakter',
+    ]);
+
+    if ($validator->fails()) {
+      $errors = [];
+      foreach ($validator->errors()->messages() as $field => $messages) {
+        foreach ($messages as $msg) {
+          $errors[] = [
+            'field' => $field,
+            'message' => $msg,
+          ];
+        }
+      }
+
+      return response()->json([
+        'success' => false,
+        'message' => 'Validasi gagal',
+        'errors' => $errors,
+      ], 422);
+    }
+
+    $order = Order::find($id);
+    if (!$order) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Transaksi tidak ditemukan',
+      ], 404);
+    }
+
+    if ($user->role === 'cashier' && (string) $order->cashier_id !== (string) $user->_id) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Anda hanya dapat mengajukan hapus untuk transaksi Anda sendiri',
+      ], 403);
+    }
+
+    if ($order->deletion_status === 'approved') {
+      return response()->json([
+        'success' => false,
+        'message' => 'Transaksi ini sudah dihapus (disetujui validator)',
+      ], 400);
+    }
+
+    if ($order->deletion_status === 'pending') {
+      return response()->json([
+        'success' => false,
+        'message' => 'Pengajuan hapus untuk transaksi ini sedang menunggu validasi',
+      ], 400);
+    }
+
+    $order->deletion_status = 'pending';
+    $order->deletion_reason = trim((string) $request->input('reason'));
+    $order->deletion_requested_by = (string) $user->_id;
+    $order->deletion_requested_at = Carbon::now();
+    $order->save();
+
+    $cashierNames = $this->resolveCashierNames(collect([$order]));
+
+    return response()->json([
+      'message' => 'Pengajuan hapus transaksi berhasil dikirim dan menunggu validasi',
+      'data' => $this->formatOrderResponse($order, $cashierNames),
+    ], 200);
+  }
+
+  /**
    * Helper untuk memastikan format output JSON sesuai dengan skema Swagger
    */
-  private function formatOrderResponse(Order $order): array
+  private function formatOrderResponse(Order $order, array $cashierNames = []): array
   {
+    $cashierId = (string) ($order->cashier_id ?? '');
+    $cashierName = $order->cashier_name
+      ?? ($cashierId !== '' ? ($cashierNames[$cashierId] ?? null) : null)
+      ?? 'Tidak diketahui';
+
     return [
       '_id' => (string) $order->_id,
       'transaction_id' => $order->transaction_id,
       'source' => $order->source ?? 'pos',
       'cashier_id' => $order->cashier_id,
+      'cashier_name' => $cashierName,
       'items' => $order->items,
       'total' => $order->total,
       'payment_method' => $order->payment_method,
       'transaction_time' => $order->transaction_time ? $order->transaction_time->toISOString() : null,
       'createdAt' => $order->createdAt ? $order->createdAt->toISOString() : null,
+      'deletion_status' => $order->deletion_status ?? null,
+      'deletion_reason' => $order->deletion_reason ?? null,
+      'deletion_requested_by' => $order->deletion_requested_by ?? null,
+      'deletion_requested_at' => $order->deletion_requested_at ? $order->deletion_requested_at->toISOString() : null,
+      'validated_by' => $order->validated_by ?? null,
+      'validated_at' => $order->validated_at ? $order->validated_at->toISOString() : null,
+      'validator_note' => $order->validator_note ?? null,
+      'deleted_at' => $order->deleted_at ? $order->deleted_at->toISOString() : null,
     ];
+  }
+
+  private function resolveCashierNames($orders): array
+  {
+    $ids = collect($orders)
+      ->filter(fn ($order) => empty($order->cashier_name) && !empty($order->cashier_id))
+      ->pluck('cashier_id')
+      ->map(fn ($id) => (string) $id)
+      ->unique()
+      ->values()
+      ->all();
+
+    if (empty($ids)) {
+      return [];
+    }
+
+    return User::whereIn('_id', $ids)
+      ->get(['_id', 'name'])
+      ->mapWithKeys(fn ($u) => [(string) $u->_id => $u->name])
+      ->all();
   }
 
   private function isDuplicateKeyException(Throwable $exception): bool

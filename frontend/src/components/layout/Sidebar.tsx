@@ -12,6 +12,7 @@ type SidebarProps = {
 
 const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => {
     const navigate = useNavigate();
+    const { role } = useAuth();
     const { logout } = useAuth();
     const isIrisPage = page === 4;
     const [signingOut, setSigningOut] = useState(false);
@@ -89,13 +90,16 @@ const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => 
         }
     };
 
-    const links = [
-        { to: "/", label: "Overview", icon: "boxicons:grid-column-left" },
-        { to: "/products", label: "Products", icon: "akar-icons:shipping-box-01" },
-        { to: "/orders", label: "Orders", icon: "icon-park-outline:transaction-order" },
-        { to: "/ai-assistant", label: "AI Chat", icon: "mage:robot-happy" },
-        { to: "/cashiers", label: "Kasir", icon: "lucide:users" },
+    const allLinks = [
+        { id: 1, to: "/", label: "Overview", icon: "boxicons:grid-column-left", roles: ["owner"] },
+        { id: 2, to: "/products", label: "Products", icon: "akar-icons:shipping-box-01", roles: ["owner"] },
+        { id: 3, to: "/orders", label: "Orders", icon: "icon-park-outline:transaction-order", roles: ["owner"] },
+        { id: 4, to: "/ai-assistant", label: "AI Chat", icon: "mage:robot-happy", roles: ["owner"] },
+        { id: 5, to: "/cashiers", label: "Kasir", icon: "lucide:users", roles: ["owner"] },
+        { id: 6, to: "/cashier-closing", label: "Closing Kasir", icon: "lucide:clipboard-check", roles: ["owner", "validator"] },
+        { id: 7, to: "/validator", label: "Validasi Transaksi", icon: "lucide:shield-check", roles: ["owner", "validator"] },
     ];
+    const links = allLinks.filter((link) => !role || link.roles.includes(role));
 
     return (
         <>
@@ -148,10 +152,10 @@ const Sidebar = ({ hide, mobileOpen, page, onMobileNavigate }: SidebarProps) => 
                             data-nav-initial-focus={index === 0 ? "" : undefined}
                             onClick={onMobileNavigate}
                             aria-label={hide ? link.label : undefined}
-                            aria-current={page === index + 1 ? "page" : undefined}
+                            aria-current={page === link.id ? "page" : undefined}
                             title={hide ? link.label : undefined}
                             className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 focus-visible:outline-2 ${
-                                page === index + 1
+                                page === link.id
                                     ? isIrisPage
                                         ? "bg-iris-primary-subtle text-iris-primary"
                                         : "bg-blue-100 text-blue-700"

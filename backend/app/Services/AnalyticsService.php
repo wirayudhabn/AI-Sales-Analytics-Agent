@@ -46,6 +46,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         [
@@ -81,6 +82,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         ['$unwind' => '$items'],
@@ -134,6 +136,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         ['$unwind' => '$items'],
@@ -217,6 +220,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         ['$unwind' => '$items'],
@@ -285,6 +289,7 @@ class AnalyticsService
       [
         '$match' => [
           'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
         ],
       ],
       ['$unwind' => '$items'],
@@ -361,6 +366,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         [
@@ -440,6 +446,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         [
@@ -498,6 +505,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         ['$unwind' => '$items'],
@@ -594,6 +602,7 @@ class AnalyticsService
         [
           '$match' => [
             'transaction_time' => ['$gte' => $startUtc, '$lte' => $endUtc],
+            'deletion_status' => ['$ne' => 'approved'],
           ],
         ],
         ['$unwind' => '$items'],

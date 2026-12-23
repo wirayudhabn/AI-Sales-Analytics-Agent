@@ -14,6 +14,7 @@ type OrderRow = {
     category: string;
     qty: number;
     total: number;
+    cashierName: string;
 };
 
 type OrderDetail = { order: Order; totalQty: number };
@@ -99,6 +100,7 @@ const Orders = () => {
                     category: categories.join(" / "),
                     qty: totalQty,
                     total: order.total,
+                    cashierName: order.cashier_name ?? "Tidak diketahui",
                 };
             }),
         [orders],
@@ -136,6 +138,7 @@ const Orders = () => {
     const columns: TableColumn<OrderRow>[] = [
         { key: "orderId", header: "Order #" },
         { key: "date", header: "Tanggal" },
+        { key: "cashierName", header: "Kasir" },
         { key: "product", header: "Produk" },
         { key: "category", header: "Kategori" },
         { key: "qty", header: "Jumlah" },
@@ -251,6 +254,7 @@ const Orders = () => {
 
                         <div className="grid grid-cols-1 gap-2 break-words text-sm text-gray-600 sm:grid-cols-2">
                             <p>Tanggal: {formatDate(detail.order.transaction_time)}</p>
+                            <p>Nama Kasir: {detail.order.cashier_name ?? "Tidak diketahui"}</p>
                             <p>Metode: {detail.order.payment_method}</p>
                             <p>Sumber: {detail.order.source}</p>
                             <p>Total item: {detail.totalQty}</p>

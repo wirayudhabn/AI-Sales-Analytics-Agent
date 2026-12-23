@@ -1,4 +1,6 @@
-export type Role = "owner" | "cashier";
+export type Role = "owner" | "cashier" | "validator";
+
+export type DeletionStatus = "pending" | "approved" | "rejected" | null;
 
 export type AuthUser = {
     _id: string;
@@ -58,11 +60,45 @@ export type Order = {
     transaction_id: string;
     source: string;
     cashier_id: string;
+    cashier_name?: string;
     items: OrderItem[];
     total: number;
     payment_method: string;
     transaction_time: string | null;
     createdAt: string | null;
+    deletion_status?: DeletionStatus;
+    deletion_reason?: string | null;
+    deletion_requested_by?: string | null;
+    deletion_requested_at?: string | null;
+    validated_by?: string | null;
+    validated_at?: string | null;
+    validator_note?: string | null;
+    deleted_at?: string | null;
+};
+
+export type CashierClosingRow = {
+    cashier_id: string | null;
+    cashier_name: string;
+    email: string | null;
+    total_transactions: number;
+    total_items: number;
+    total_revenue: number;
+    tunai: number;
+    qris: number;
+    transfer: number;
+    void_count: number;
+    pending_delete_count: number;
+};
+
+export type CashierClosingResponse = {
+    start_date: string;
+    end_date: string;
+    summary: {
+        total_transactions: number;
+        total_revenue: number;
+        active_cashiers: number;
+    };
+    data: CashierClosingRow[];
 };
 
 export type OrderListResponse = {

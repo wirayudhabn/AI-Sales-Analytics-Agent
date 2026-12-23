@@ -38,6 +38,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/peak-hours', [AnalyticsController::class, 'peakHours']);
             Route::get('/compare', [AnalyticsController::class, 'compare']);
             Route::get('/anomalies', [AnalyticsController::class, 'anomalies']);
+            Route::get('/cashier-closing', [OrderController::class, 'cashierClosing']);
         });
 
         // AI Agent Endpoints (khusus role owner)
@@ -49,12 +50,18 @@ Route::prefix('v1')->group(function () {
         Route::patch('/agent/sessions/{session_id}', [AgentController::class, 'renameSession']);
         Route::delete('/agent/sessions/{session_id}', [AgentController::class, 'deleteSession']);
 
-        // Owner Orders
+        // Owner & Validator Orders
         Route::get('/orders', [OrderController::class, 'index']);
+        Route::get('/orders/cashier-closing', [OrderController::class, 'cashierClosing']);
+
+        // Validator Orders
+        Route::get('/validator/orders', [OrderController::class, 'index']);
+        Route::patch('/validator/orders/{id}/validate', [OrderController::class, 'validateDeletion']);
 
         // POS Orders
         Route::post('/pos/orders', [PosOrderController::class, 'store']);
         Route::get('/pos/orders/today', [PosOrderController::class, 'today']);
+        Route::post('/pos/orders/{id}/request-delete', [PosOrderController::class, 'requestDelete']);
         // Endpoint khusus Owner (pengecekan role ada di controller / middleware)
         Route::get('/users/cashiers', [UserController::class, 'getCashiers']);
         Route::post('/users/cashiers', [UserController::class, 'createCashier']);

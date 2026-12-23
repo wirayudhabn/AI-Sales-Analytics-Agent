@@ -17,7 +17,8 @@ const Login = () => {
     const [loading, setLoading] = useState(false);
 
     if (isAuthenticated) {
-        return <Navigate to={role === "cashier" ? "/cashier" : "/"} replace />;
+        const target = role === "cashier" ? "/cashier" : role === "validator" ? "/validator" : "/";
+        return <Navigate to={target} replace />;
     }
 
     const handleSubmit = async (e: FormEvent) => {
@@ -32,7 +33,8 @@ const Login = () => {
 
         try {
             const user = await login(email.trim(), password, remember);
-            navigate(user.role === "cashier" ? "/cashier" : "/", { replace: true });
+            const target = user.role === "cashier" ? "/cashier" : user.role === "validator" ? "/validator" : "/";
+            navigate(target, { replace: true });
         } catch (err) {
             setError(toApiError(err).message);
         } finally {
