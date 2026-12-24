@@ -30,5 +30,16 @@ class UserSeeder extends Seeder
                 'is_active' => true,
             ]
         );
+
+        // Validator
+        User::updateOrCreate(
+            ['email' => 'validator@pos.com'],
+            [
+                'name' => 'Validator',
+                'password' => 'password123',
+                'role' => 'validator',
+                'is_active' => true,
+            ]
+        );
     }
 }

@@ -11,6 +11,18 @@ class AiQuotaServiceTest extends TestCase
 {
     private function makeQuotaService(?Carbon $now = null): AiQuotaService
     {
+        config([
+            'iris_quota.limits.monthly_cost_idr' => 30000,
+            'iris_quota.limits.daily_tokens' => 100000,
+            'iris_quota.limits.window_tokens' => 40000,
+            'iris_quota.limits.window_hours' => 5,
+            'iris_quota.limits.max_messages_per_minute' => 5,
+            'iris_quota.limits.max_active_requests' => 1,
+            'iris_quota.limits.active_request_ttl_seconds' => 120,
+            'iris_quota.limits.max_input_chars' => 2000,
+            'iris_quota.limits.max_output_tokens' => 1500,
+        ]);
+
         $service = new AiQuotaService();
         $service->useInMemoryStore(true);
         if ($now !== null) {

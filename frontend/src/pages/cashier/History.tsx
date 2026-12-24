@@ -3,7 +3,8 @@ import axios from "axios";
 import { Dialog, EmptyState, ErrorState, LoadingState, SidebarCashier, Table } from "../../components";
 import type { TableColumn } from "../../components";
 import { db, type PendingOrder } from "../../db/offlineDb";
-import { getTodayOrders } from "../../services/orders";
+import { getTodayOrders, requestDeleteOrder } from "../../services/orders";
+import { useAuth } from "../../context/AuthContext";
 import { toApiError } from "../../services/api";
 import type { Order } from "../../services/types";
 import { formatDate, formatRupiah } from "../../utils/format";
@@ -107,11 +108,16 @@ function pendingToOrder(pending: PendingOrder): Order {
 }
 
 const History = () => {
+    const { user } = useAuth();
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
     const [selected, setSelected] = useState<Order | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+    const [deleteReason, setDeleteReason] = useState("");
+    const [deleteError, setDeleteError] = useState("");
+    const [deleting, setDeleting] = useState(false);
     const [summary, setSummary] = useState({ transactions: 0, omzet: 0 });
 
     useEffect(() => {
@@ -123,7 +129,11 @@ const History = () => {
 
             let localPending: PendingOrder[] = [];
             try {
-                localPending = await db.pendingOrders.toArray();
+                const allPending = await db.pendingOrders.toArray();
+                localPending = allPending.filter((p) => {
+                    const pendingCashierId = (p as PendingOrder & { cashier_id?: string }).cashier_id;
+                    return !pendingCashierId || !user?._id || pendingCashierId === user._id;
+                });
             } catch {
                 localPending = [];
             }
@@ -187,9 +197,35 @@ const History = () => {
         [orders],
     );
 
+    const handleRequestDelete = async () => {
+        if (!deleteTarget) return;
+        const trimmed = deleteReason.trim();
+        if (trimmed.length < 5) {
+            setDeleteError("Alasan penghapusan minimal 5 karakter.");
+            return;
+        }
+        setDeleting(true);
+        setDeleteError("");
+        try {
+            await requestDeleteOrder(deleteTarget._id, trimmed);
+            setDeleteTarget(null);
+            setDeleteReason("");
+            setReloadKey((k) => k + 1);
+        } catch (err) {
+            setDeleteError(toApiError(err).message);
+        } finally {
+            setDeleting(false);
+        }
+    };
+
     const columns: TableColumn<Transaction>[] = [
         { key: "receiptNo", header: "Nomor Struk" },
         { key: "date", header: "Tanggal" },
+        {
+            key: "cashier",
+            header: "Kasir",
+            render: (row) => row.order.cashier_name ?? "Tidak diketahui",
+        },
         { key: "paymentMethod", header: "Metode Bayar" },
         { key: "itemCount", header: "Jumlah Item" },
         {
@@ -198,20 +234,72 @@ const History = () => {
             render: (row) => formatRupiah(row.total),
         },
         {
+            key: "status",
+            header: "Status",
+            render: (row) => {
+                const status = row.order.deletion_status;
+                if (status === "pending") {
+                    return (
+                        <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                            Menunggu Validasi
+                        </span>
+                    );
+                }
+                if (status === "approved") {
+                    return (
+                        <span className="inline-flex rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-800">
+                            Dihapus
+                        </span>
+                    );
+                }
+                if (status === "rejected") {
+                    return (
+                        <span className="inline-flex rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
+                            Ditolak
+                        </span>
+                    );
+                }
+                return (
+                    <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+                        Aktif
+                    </span>
+                );
+            },
+        },
+        {
             key: "action",
             header: "Aksi",
-            render: (row) => (
-                <button
-                    type="button"
-                    onClick={() => setSelected(row.order)}
-                    aria-label="Cetak struk"
-                    className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
-                >
-                    <svg viewBox="0 0 24 24" className="size-4" fill="currentColor">
-                        <path d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8v5zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12V3z" />
-                    </svg>
-                </button>
-            ),
+            render: (row) => {
+                const status = row.order.deletion_status;
+                const canRequestDelete = status !== "approved" && status !== "pending";
+                return (
+                    <div className="flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={() => setSelected(row.order)}
+                            aria-label="Cetak struk"
+                            className="flex size-10 cursor-pointer items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
+                        >
+                            <svg viewBox="0 0 24 24" className="size-4" fill="currentColor">
+                                <path d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8v5zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12V3z" />
+                            </svg>
+                        </button>
+                        {canRequestDelete && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setDeleteTarget(row.order);
+                                    setDeleteReason("");
+                                    setDeleteError("");
+                                }}
+                                className="cursor-pointer rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                            >
+                                Ajukan Hapus
+                            </button>
+                        )}
+                    </div>
+                );
+            },
         },
     ];
 
@@ -252,6 +340,80 @@ const History = () => {
             </main>
 
             {selected && <TransactionDetail order={selected} onClose={() => setSelected(null)} />}
+
+            {deleteTarget && (
+                <Dialog
+                    open={Boolean(deleteTarget)}
+                    onClose={() => setDeleteTarget(null)}
+                    labelledBy="delete-request-title"
+                    className="w-full max-w-md space-y-4 rounded-xl"
+                >
+                    <div className="flex items-start justify-between gap-3">
+                        <div>
+                            <h2 id="delete-request-title" className="text-lg font-semibold">
+                                Ajukan Hapus Transaksi
+                            </h2>
+                            <p className="text-xs text-gray-500">
+                                {deleteTarget.transaction_id} &middot; {formatRupiah(deleteTarget.total)}
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setDeleteTarget(null)}
+                            className="flex size-9 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
+                            aria-label="Tutup"
+                        >
+                            &times;
+                        </button>
+                    </div>
+
+                    <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-700">
+                        <p className="font-medium">Ringkasan Item:</p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                            {deleteTarget.items.map((item, idx) => (
+                                <li key={`${item.product_id}-${idx}`}>
+                                    {item.product_name} x{item.qty}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="delete-reason" className="text-xs font-medium text-gray-700">
+                            Alasan Penghapusan <span className="text-red-500">*</span>
+                        </label>
+                        <textarea
+                            id="delete-reason"
+                            rows={3}
+                            value={deleteReason}
+                            onChange={(e) => setDeleteReason(e.target.value)}
+                            placeholder="Contoh: Salah input metode pembayaran atau pelanggan membatalkan pesanan..."
+                            className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                        />
+                    </div>
+
+                    {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
+
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => setDeleteTarget(null)}
+                            className="cursor-pointer rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={handleRequestDelete}
+                            className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                            {deleting ? "Mengirim..." : "Kirim Pengajuan"}
+                        </button>
+                    </div>
+                </Dialog>
+            )}
         </div>
     );
 };

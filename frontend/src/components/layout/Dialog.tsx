@@ -108,7 +108,7 @@ const Dialog = ({
                 aria-modal="true"
                 aria-labelledby={labelledBy}
                 tabIndex={-1}
-                className={`${placement === "bottom" ? "mt-auto mb-0" : "my-auto"} max-h-[calc(100dvh-1rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-w-0 overflow-y-auto overscroll-contain outline-none ${className}`}
+                className={`${placement === "bottom" ? "mt-auto mb-0" : "my-auto"} max-h-[calc(100dvh-1rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-w-0 overflow-y-auto overscroll-contain rounded-2xl bg-white p-5 shadow-xl outline-none sm:p-6 ${className}`}
             >
                 {children}
             </div>

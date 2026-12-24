@@ -17,7 +17,8 @@ export default function ProtectedRoute({ children, allow }: ProtectedRouteProps)
     }
 
     if (allow && role && !allow.includes(role)) {
-        return <Navigate to={role === "cashier" ? "/cashier" : "/"} replace />;
+        const fallback = role === "cashier" ? "/cashier" : role === "validator" ? "/validator" : "/";
+        return <Navigate to={fallback} replace />;
     }
 
     return <>{children}</>;
